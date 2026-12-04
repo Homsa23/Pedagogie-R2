@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { History, RefreshCw } from "lucide-react";
 import { api, isBackendConnected } from "./services/api";
+import { currentLocale } from "./i18n";
 import { Notice, secondaryButtonClasses } from "./PortalShared";
 
 /* -------------------------------------------------------------------------- */
@@ -62,7 +63,10 @@ function toneFor(action) {
 function formatStamp(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso ?? "—";
-  return new Intl.DateTimeFormat("fr-FR", {
+  // Horodatage numérique jj/mm/aaaa hh:mm:ss, lisible dans les trois langues
+  // (chiffres latins, sens gauche → droite même en arabe).
+  const locale = currentLocale() === "ar-DZ" ? "fr-FR" : currentLocale();
+  return new Intl.DateTimeFormat(locale, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -159,7 +163,7 @@ export default function AuditJournal({ limit = 150 }) {
                 onClick={() => setFlow(item.id)}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                   flow === item.id
-                    ? "border-night bg-night text-white"
+                    ? "border-brand bg-brand text-white"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-night"
                 }`}
               >
@@ -203,7 +207,13 @@ export default function AuditJournal({ limit = 150 }) {
                         <span className="font-mono text-[10px] text-slate-500">→ {entry.target}</span>
                       )}
                     </div>
-                    <p className="mt-1 break-words text-xs leading-relaxed text-slate-700">
+                    {/* Détail produit par le serveur : conservé tel quel (trace d'audit). */}
+                    <p
+                      lang="fr"
+                      dir="auto"
+                      translate="no"
+                      className="mt-1 break-words text-xs leading-relaxed text-slate-700"
+                    >
                       {entry.detail}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500">

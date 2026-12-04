@@ -54,6 +54,7 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api } from "./services/api";
+import { currentLocale } from "./i18n";
 import { StudentGradesView } from "./ProgresGrades";
 
 const TABS = [
@@ -148,7 +149,7 @@ function getAbsenceTone(count, threshold) {
   if (count === 0) {
     return {
       pill: "bg-[#DCFCE7] text-[#166534]",
-      bar: "bg-emerald-600",
+      bar: "bg-brand",
     };
   }
   if (count < threshold) {
@@ -181,12 +182,12 @@ function SessionCard({ session, isNext = false, statsByModule, threshold }) {
   const absences = stat?.unjustified ?? 0;
   const rate = stat?.rate ?? 0;
   const borderStyles = isNext
-    ? "border-blue-600 border-l-blue-600"
+    ? "border-brand border-s-brand"
     : `border-slate-200 ${styles.accent}`;
 
   return (
     <article
-      className={`flex min-h-[104px] flex-col rounded-lg border border-l-4 bg-white p-3 ${borderStyles}`}
+      className={`flex min-h-[104px] flex-col rounded-lg border border-s-4 bg-white p-3 ${borderStyles}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -228,9 +229,9 @@ function SessionCard({ session, isNext = false, statsByModule, threshold }) {
 
 function ScheduleLegend() {
   const items = [
-    { label: "CM · Cours magistral", color: "bg-blue-600" },
-    { label: "TD · Travaux dirigés", color: "bg-violet-500" },
-    { label: "TP · Travaux pratiques", color: "bg-emerald-600" },
+    { label: "CM · Cours magistral", color: "bg-brand" },
+    { label: "TD · Travaux dirigés", color: "bg-slate-500" },
+    { label: "TP · Travaux pratiques", color: "bg-[#3D9A6A]" },
   ];
 
   return (
@@ -765,7 +766,7 @@ function HomeNextSession({ nextSession, whenLabel }) {
       className="mt-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-night px-2.5 py-1 text-[11px] font-semibold text-white">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-white">
           <Clock aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
           Prochaine séance
         </span>
@@ -1027,7 +1028,7 @@ function NextSessionBanner({ nextSession, statsByModule, threshold }) {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-night px-2.5 py-1 text-[11px] font-semibold text-white">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-white">
               <Clock aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
               Prochaine séance
             </span>
@@ -1109,7 +1110,7 @@ function WeekSchedule({
               <tr>
                 <th
                   scope="col"
-                  className="border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  className="border-b border-e border-slate-200 bg-slate-50 px-3 py-3 text-start text-[11px] font-semibold uppercase tracking-wide text-slate-500"
                 >
                   Horaire
                 </th>
@@ -1117,7 +1118,7 @@ function WeekSchedule({
                   <th
                     key={day.id}
                     scope="col"
-                    className="border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left last:border-r-0"
+                    className="border-b border-e border-slate-200 bg-slate-50 px-3 py-3 text-start last:border-e-0"
                   >
                     <span className="block text-[13px] font-semibold text-night">
                       {day.label}
@@ -1135,7 +1136,7 @@ function WeekSchedule({
                   <tr key={slot.id} className="bg-[#F1F5F9]">
                     <th
                       scope="row"
-                      className="whitespace-nowrap border-t border-r border-slate-200 px-3 py-2 text-left text-[11px] font-semibold text-slate-600"
+                      className="whitespace-nowrap border-t border-e border-slate-200 px-3 py-2 text-start text-[11px] font-semibold text-slate-600"
                     >
                       {slot.start} – {slot.end}
                     </th>
@@ -1157,7 +1158,7 @@ function WeekSchedule({
                   <tr key={slot.id}>
                     <th
                       scope="row"
-                      className="h-[112px] whitespace-nowrap border-t border-r border-slate-200 bg-slate-50 px-3 py-3 text-left align-top text-[11px] font-medium text-slate-600"
+                      className="h-[112px] whitespace-nowrap border-t border-e border-slate-200 bg-slate-50 px-3 py-3 text-start align-top text-[11px] font-medium text-slate-600"
                     >
                       {slot.start} – {slot.end}
                     </th>
@@ -1167,7 +1168,7 @@ function WeekSchedule({
                       return (
                         <td
                           key={day.id}
-                          className="h-[112px] border-t border-r border-slate-200 p-1.5 align-top last:border-r-0"
+                          className="h-[112px] border-t border-e border-slate-200 p-1.5 align-top last:border-e-0"
                         >
                           {session ? (
                             <SessionCard
@@ -1208,9 +1209,9 @@ function WeekSchedule({
                   type="button"
                   onClick={() => setSelectedDayId(day.id)}
                   aria-pressed={isSelected}
-                  className={`flex flex-col items-center justify-center rounded-lg px-1 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
+                  className={`flex flex-col items-center justify-center rounded-lg px-1 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
                     isSelected
-                      ? "bg-night text-white"
+                      ? "bg-brand text-white"
                       : "text-slate-600 hover:bg-slate-50 hover:text-night"
                   }`}
                 >
@@ -1316,7 +1317,7 @@ function SemesterOverview({ studentSessions, statsByModule, threshold }) {
         <p className="text-xs text-slate-500">Semestre 1 · 2026 — 2027</p>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {MODULES.map((mod) => {
           const Icon = MODULE_ICONS[mod.name] ?? BookOpen;
           const modSessions = studentSessions.filter(
@@ -1524,7 +1525,7 @@ function StudentJustificatifsTab({ student }) {
         <h2 id="rates-title" className="text-base font-semibold text-night">
           Taux d'absentéisme par module
         </h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {stats.map((mod) => {
             const tone = getAbsenceTone(mod.unjustified, absenceThreshold);
             return (
@@ -1710,7 +1711,7 @@ function StudentJustificatifsTab({ student }) {
         </h2>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="justif-absence" className={labelClasses}>
                 Absence concernée
@@ -1745,7 +1746,7 @@ function StudentJustificatifsTab({ student }) {
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className="mt-1.5 block w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-night"
+                className="mt-1.5 block w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 file:me-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-night"
               />
             </div>
           </div>
@@ -2073,7 +2074,7 @@ function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) 
             onClick={() => setSelectedModule(mod)}
             className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
               selectedModule === mod
-                ? "border-night bg-night text-white"
+                ? "border-brand bg-brand text-white"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-night"
             }`}
           >
@@ -2089,7 +2090,7 @@ function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) 
       )}
 
       {visible.length > 0 ? (
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((resource) => (
             <article
               key={resource.id}
@@ -2108,7 +2109,7 @@ function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) 
                 </span>
               </div>
 
-              <h2 className="mt-4 text-[15px] font-semibold text-night">
+              <h2 translate="no" dir="auto" className="mt-4 text-[15px] font-semibold text-night">
                 {resource.title}
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
@@ -2185,7 +2186,7 @@ function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) 
                 className={secondaryButtonClasses}
               >
                 <Lock aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
-                Ouvrir « {res.title} » ({res.group})
+                Ouvrir « <span translate="no">{res.title}</span> » ({res.group})
               </button>
             ))}
           </div>
@@ -2214,7 +2215,7 @@ function StudentProfileTab({ user, onLogout }) {
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <h2 className="text-base font-semibold text-night">Identité</h2>
-          <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          <dl className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
                 Nom complet
@@ -2344,7 +2345,7 @@ export default function Dashboard({ user, onLogout }) {
     .filter((item) => item.day === todayDayId)
     .sort((a, b) => SLOT_INDEX.get(a.slot) - SLOT_INDEX.get(b.slot));
   const todayLabel = capitalizeLabel(
-    new Intl.DateTimeFormat("fr-FR", {
+    new Intl.DateTimeFormat(currentLocale(), {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -2373,7 +2374,7 @@ export default function Dashboard({ user, onLogout }) {
         aria-label="Informations étudiant"
         className="border-b border-slate-200 bg-white"
       >
-        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-night">
               <UserRound
@@ -2408,7 +2409,7 @@ export default function Dashboard({ user, onLogout }) {
         </div>
       </section>
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "home" && (
           <HomeView
             student={student}
@@ -2454,7 +2455,7 @@ export default function Dashboard({ user, onLogout }) {
                       aria-pressed={view === option.id}
                       className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                         view === option.id
-                          ? "bg-night text-white"
+                          ? "bg-brand text-white"
                           : "text-slate-600 hover:bg-slate-50 hover:text-night"
                       }`}
                     >

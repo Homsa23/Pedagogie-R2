@@ -4,51 +4,44 @@ import {
   Bell,
   CheckCheck,
   CheckCircle2,
-  GraduationCap,
   LogOut,
   UserRound,
 } from "lucide-react";
 import { useAppData } from "./AppData";
 import { LanguageSwitcher, useLanguage } from "./i18n";
+import UniversityEmblem from "./UniversityEmblem";
 
 export const TYPE_STYLES = {
   CM: {
-    accent: "border-l-blue-600",
-    badge: "border-blue-200 bg-blue-50 text-blue-700",
+    accent: "border-s-brand",
+    badge: "border-brand-200 bg-brand-50 text-brand-700",
   },
   TD: {
-    accent: "border-l-violet-500",
-    badge: "border-violet-200 bg-violet-50 text-violet-700",
+    accent: "border-s-slate-500",
+    badge: "border-slate-300 bg-slate-100 text-slate-700",
   },
   TP: {
-    accent: "border-l-emerald-600",
-    badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    accent: "border-s-[#3D9A6A]",
+    badge: "border-brand-200 bg-white text-brand-700",
   },
 };
 
 export const FALLBACK_TYPE_STYLE = {
-  accent: "border-l-slate-400",
+  accent: "border-s-slate-400",
   badge: "border-slate-200 bg-slate-50 text-slate-600",
 };
 
 export const labelClasses =
   "block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500";
 export const inputClasses =
-  "mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-night transition-colors placeholder:text-slate-400 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30";
+  "mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-night transition-colors placeholder:text-slate-400 focus-visible:border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/30";
 export const primaryButtonClasses =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-night px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-night-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
 export const secondaryButtonClasses =
-  "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
 
 export function BrandMark() {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-night text-white"
-    >
-      <GraduationCap className="h-[18px] w-[18px]" strokeWidth={1.9} />
-    </span>
-  );
+  return <UniversityEmblem className="h-9 w-9 shrink-0" />;
 }
 
 export function TypeBadge({ type }) {
@@ -125,13 +118,13 @@ export function PortalHeader({
 
   return (
     <header className="relative border-b border-slate-200 bg-white">
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
         <div className="flex h-16 items-center justify-between gap-3">
           <button
             type="button"
             onClick={onGoHome}
             title={t("home")}
-            className="flex min-w-0 items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            className="flex min-w-0 items-center gap-2.5 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
             <BrandMark />
             <div className="min-w-0">
@@ -163,7 +156,7 @@ export function PortalHeader({
                 aria-expanded={open}
                 aria-label={`${t("notifications")}, ${unreadCount} non lue${unreadCount > 1 ? "s" : ""}`}
                 title={t("notifications")}
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white"
               >
                 <Bell
                   aria-hidden="true"
@@ -171,7 +164,7 @@ export function PortalHeader({
                   strokeWidth={1.8}
                 />
                 {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white">
+                  <span className="absolute -end-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white">
                     {unreadCount}
                   </span>
                 )}
@@ -180,7 +173,7 @@ export function PortalHeader({
               {open && (
                 <section
                   aria-label="Centre de notifications"
-                  className="absolute right-0 top-11 z-50 w-[calc(100vw-2rem)] max-w-[360px] rounded-xl border border-slate-200 bg-white p-3"
+                  className="absolute end-0 top-11 z-50 w-[calc(100vw-2rem)] max-w-[360px] rounded-xl border border-slate-200 bg-white p-3"
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                     <p className="text-xs font-semibold text-night">
@@ -207,7 +200,7 @@ export function PortalHeader({
                             key={notif.id}
                             className={`rounded-lg border p-2.5 ${
                               isUnread
-                                ? "border-blue-200 bg-blue-50/50"
+                                ? "border-brand-200 bg-brand-50/50"
                                 : "border-slate-200 bg-slate-50"
                             }`}
                           >
@@ -238,7 +231,7 @@ export function PortalHeader({
               onClick={onLogout}
               aria-label={t("logoutAria")}
               title={t("logoutAria")}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white"
             >
               <LogOut
                 aria-hidden="true"
@@ -304,9 +297,9 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
   return (
     <nav
       aria-label="Sections du portail"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white"
+      className="fixed bottom-0 start-0 end-0 z-40 border-t border-slate-200 bg-white"
     >
-      <div className="mx-auto w-full max-w-[1440px] px-2 py-2 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-2 py-2 sm:px-6">
         <div
           className={`grid rounded-xl border border-slate-200 bg-slate-50 p-1 ${layout.track} ${
             isCompact ? "gap-0.5" : "gap-1"
@@ -325,13 +318,13 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                 aria-current={isActive ? "page" : undefined}
                 aria-label={hasShort ? tab.label : undefined}
                 title={tab.label}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white ${layout.button} ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white ${layout.button} ${
                   isCompact
                     ? "px-0.5 text-[10px] tracking-tight"
                     : "px-2 text-[11px]"
                 } ${
                   isActive
-                    ? "bg-night text-white"
+                    ? "bg-brand text-white"
                     : "text-slate-600 hover:bg-white hover:text-night"
                 }`}
               >

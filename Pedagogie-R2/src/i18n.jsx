@@ -2,10 +2,13 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
+import { applyPageLanguage, translatePhrase } from "./autoTranslate";
+
+export { translatePhrase };
 
 const LANGS = [
   { id: "fr", label: "FR", name: "Français", dir: "ltr" },
@@ -75,6 +78,14 @@ const DICT = {
 
 const LanguageContext = createContext(null);
 
+const LOCALES = { fr: "fr-FR", ar: "ar-DZ", en: "en-US" };
+let currentLang = "fr";
+
+/** Locale Intl de la langue active (fr-FR, ar-DZ, en-US). */
+export function currentLocale() {
+  return LOCALES[currentLang] ?? "fr-FR";
+}
+
 function applyDocumentLanguage(lang) {
   const meta = LANGS.find((item) => item.id === lang) ?? LANGS[0];
   document.documentElement.lang = meta.id;
@@ -84,19 +95,26 @@ function applyDocumentLanguage(lang) {
 
 export function LanguageProvider({ children }) {
   const [lang, setLangState] = useState(() => {
+    let stored = "fr";
     try {
-      return localStorage.getItem("pui-r2-lang") || "fr";
+      stored = localStorage.getItem("pui-r2-lang") || "fr";
     } catch {
-      return "fr";
+      /* stockage indisponible */
     }
+    currentLang = LANGS.some((item) => item.id === stored) ? stored : "fr";
+    return currentLang;
   });
 
-  useEffect(() => {
+  // Après chaque rendu lié à la langue : direction du document + traduction
+  // de tout le texte visible (avant affichage, sans clignotement).
+  useLayoutEffect(() => {
     applyDocumentLanguage(lang);
+    applyPageLanguage(lang);
   }, [lang]);
 
   const setLang = useCallback((next) => {
     const normalized = LANGS.some((item) => item.id === next) ? next : "fr";
+    currentLang = normalized;
     setLangState(normalized);
     try {
       localStorage.setItem("pui-r2-lang", normalized);
@@ -106,12 +124,20 @@ export function LanguageProvider({ children }) {
   }, []);
 
   const t = useCallback(
-    (key, fallback) => DICT[lang]?.[key] ?? DICT.fr[key] ?? fallback ?? key,
+    (key, fallback) =>
+      DICT[lang]?.[key] ?? translatePhrase(DICT.fr[key] ?? fallback ?? key, lang),
     [lang],
   );
 
   const value = useMemo(
-    () => ({ lang, setLang, t, languages: LANGS, dir: lang === "ar" ? "rtl" : "ltr" }),
+    () => ({
+      lang,
+      setLang,
+      t,
+      languages: LANGS,
+      dir: lang === "ar" ? "rtl" : "ltr",
+      locale: LOCALES[lang] ?? "fr-FR",
+    }),
     [lang, setLang, t],
   );
 
@@ -126,6 +152,7 @@ const FALLBACK = {
   t: (key, fallback) => DICT.fr[key] ?? fallback ?? key,
   languages: LANGS,
   dir: "ltr",
+  locale: "fr-FR",
 };
 
 export function useLanguage() {
@@ -140,6 +167,7 @@ export function LanguageSwitcher({ compact = false }) {
       role="group"
       aria-label={t("language")}
       title={t("language")}
+      translate="no"
       className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5"
     >
       {languages.map((item) => (
@@ -149,9 +177,10 @@ export function LanguageSwitcher({ compact = false }) {
           onClick={() => setLang(item.id)}
           aria-pressed={lang === item.id}
           title={item.name}
-          className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+          lang={item.id}
+          className={`min-w-[30px] rounded-md px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
             lang === item.id
-              ? "bg-night text-white"
+              ? "bg-brand text-white"
               : "text-slate-500 hover:bg-slate-50 hover:text-night"
           }`}
         >

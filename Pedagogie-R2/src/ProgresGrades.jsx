@@ -222,11 +222,11 @@ function PassRateMeter({ value }) {
         aria-label={`Taux de réussite ${formatPercent(value)}`}
       >
         <div
-          className={`h-full rounded-full ${width >= 50 ? "bg-accent" : "bg-[#DC2626]"}`}
+          className={`h-full rounded-full ${width >= 50 ? "bg-accent" : "bg-[#C8102E]"}`}
           style={{ width: `${width}%` }}
         />
       </div>
-      <span className="w-10 shrink-0 text-right font-mono text-[11px] text-slate-700">
+      <span className="w-10 shrink-0 text-end font-mono text-[11px] text-slate-700">
         {formatPercent(value)}
       </span>
     </div>
@@ -297,7 +297,7 @@ export function StudentGradesView({ user }) {
         description="Consultez vos notes TD/TP, examens et moyennes par module, telles qu'enregistrées dans PROGRES."
       />
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className="mt-5 grid gap-4 sm:grid-cols-3">
         <StatTile
           label="Moyenne générale"
           value={formatNote(overall.moyenne)}
@@ -389,17 +389,17 @@ export function StudentGradesView({ user }) {
 
           {/* Tablette & bureau : tableau */}
           <div className="mt-4 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white sm:block">
-            <table className="w-full min-w-[640px] text-left text-[13px]">
+            <table className="w-full min-w-[640px] text-start text-[13px]">
               <caption className="sr-only">
                 Relevé de notes PROGRES en lecture seule
               </caption>
               <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-[0.08em] text-slate-500">
                 <tr>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Module</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">TD/TP</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Examen</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Moyenne</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Crédits</th>
+                  <th scope="col" className="px-3 py-2.5 text-end font-semibold">TD/TP</th>
+                  <th scope="col" className="px-3 py-2.5 text-end font-semibold">Examen</th>
+                  <th scope="col" className="px-3 py-2.5 text-end font-semibold">Moyenne</th>
+                  <th scope="col" className="px-3 py-2.5 text-end font-semibold">Crédits</th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Session</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Statut</th>
                 </tr>
@@ -413,12 +413,12 @@ export function StudentGradesView({ user }) {
                         {grade.moduleCode} · coef. {grade.coefficient}
                       </p>
                     </td>
-                    <td className="px-3 py-3 text-right font-mono">{formatNote(grade.noteTd)}</td>
-                    <td className="px-3 py-3 text-right font-mono">{formatNote(grade.noteExamen)}</td>
-                    <td className="px-3 py-3 text-right font-mono font-semibold text-night">
+                    <td className="px-3 py-3 text-end font-mono">{formatNote(grade.noteTd)}</td>
+                    <td className="px-3 py-3 text-end font-mono">{formatNote(grade.noteExamen)}</td>
+                    <td className="px-3 py-3 text-end font-mono font-semibold text-night">
                       {formatNote(grade.moyenne)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono">
+                    <td className="px-3 py-3 text-end font-mono">
                       {grade.credits} / {grade.creditsMax}
                     </td>
                     <td className="px-3 py-3">
@@ -432,14 +432,14 @@ export function StudentGradesView({ user }) {
               </tbody>
               <tfoot className="border-t border-slate-200 bg-slate-50 text-[13px]">
                 <tr>
-                  <th scope="row" className="px-4 py-3 text-left font-semibold text-night">
+                  <th scope="row" className="px-4 py-3 text-start font-semibold text-night">
                     Moyenne générale
                   </th>
                   <td colSpan={2} />
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-night">
+                  <td className="px-3 py-3 text-end font-mono font-semibold text-night">
                     {formatNote(overall.moyenne)}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-night">
+                  <td className="px-3 py-3 text-end font-mono font-semibold text-night">
                     {overall.credits} / {overall.creditsMax}
                   </td>
                   <td colSpan={2} />
@@ -462,24 +462,24 @@ export function StudentGradesView({ user }) {
 function StudentMarksTable({ rows, showModule = false }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-left text-[12px]">
+      <table className="w-full min-w-[560px] text-start text-[12px]">
         <thead className="border-b border-slate-200 text-[10px] uppercase tracking-[0.08em] text-slate-500">
           <tr>
-            <th scope="col" className="py-2 pr-3 font-semibold">Étudiant</th>
+            <th scope="col" className="py-2 pe-3 font-semibold">Étudiant</th>
             {showModule && (
               <th scope="col" className="px-3 py-2 font-semibold">Module</th>
             )}
-            <th scope="col" className="px-3 py-2 text-right font-semibold">TD/TP</th>
-            <th scope="col" className="px-3 py-2 text-right font-semibold">Examen</th>
-            <th scope="col" className="px-3 py-2 text-right font-semibold">Moyenne</th>
+            <th scope="col" className="px-3 py-2 text-end font-semibold">TD/TP</th>
+            <th scope="col" className="px-3 py-2 text-end font-semibold">Examen</th>
+            <th scope="col" className="px-3 py-2 text-end font-semibold">Moyenne</th>
             <th scope="col" className="px-3 py-2 font-semibold">Session</th>
-            <th scope="col" className="py-2 pl-3 font-semibold">Statut</th>
+            <th scope="col" className="py-2 ps-3 font-semibold">Statut</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200">
           {rows.map((grade) => (
             <tr key={grade.id}>
-              <td className="py-2.5 pr-3">
+              <td className="py-2.5 pe-3">
                 <p className="font-medium text-night">{grade.studentName}</p>
                 <p className="font-mono text-[10px] text-slate-500">
                   {grade.studentMatricule} · {grade.group}
@@ -488,15 +488,15 @@ function StudentMarksTable({ rows, showModule = false }) {
               {showModule && (
                 <td className="px-3 py-2.5 text-slate-700">{grade.module}</td>
               )}
-              <td className="px-3 py-2.5 text-right font-mono">{formatNote(grade.noteTd)}</td>
-              <td className="px-3 py-2.5 text-right font-mono">{formatNote(grade.noteExamen)}</td>
-              <td className="px-3 py-2.5 text-right font-mono font-semibold text-night">
+              <td className="px-3 py-2.5 text-end font-mono">{formatNote(grade.noteTd)}</td>
+              <td className="px-3 py-2.5 text-end font-mono">{formatNote(grade.noteExamen)}</td>
+              <td className="px-3 py-2.5 text-end font-mono font-semibold text-night">
                 {formatNote(grade.moyenne)}
               </td>
               <td className="px-3 py-2.5">
                 <SessionTag session={grade.session} />
               </td>
-              <td className="py-2.5 pl-3">
+              <td className="py-2.5 ps-3">
                 <StatutPill statut={grade.statut} />
               </td>
             </tr>
@@ -534,7 +534,7 @@ export function TeacherGradesView({ user }) {
         description="Notes de vos étudiants pour les modules et groupes que vous encadrez. Consultation uniquement : la saisie s'effectue dans PROGRES."
       />
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className="mt-5 grid gap-4 sm:grid-cols-3">
         <StatTile
           label="Moyenne de vos classes"
           value={formatNote(overall.moyenne)}
@@ -581,7 +581,7 @@ export function TeacherGradesView({ user }) {
                 </div>
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 sm:w-[300px]">
                   <span>Moyenne</span>
-                  <span className="text-right font-mono font-semibold text-night">
+                  <span className="text-end font-mono font-semibold text-night">
                     {formatNote(item.stats.moyenne)}
                   </span>
                   <span>Réussite</span>
@@ -697,7 +697,7 @@ export function DepartmentGradesView({ user }) {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
           label="Moyenne"
           value={formatNote(stats.moyenne)}
@@ -737,28 +737,28 @@ export function DepartmentGradesView({ user }) {
               Synthèse par module et groupe
             </h2>
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-[12px]">
+              <table className="w-full min-w-[520px] text-start text-[12px]">
                 <thead className="border-b border-slate-200 text-[10px] uppercase tracking-[0.08em] text-slate-500">
                   <tr>
-                    <th scope="col" className="py-2 pr-3 font-semibold">Module</th>
+                    <th scope="col" className="py-2 pe-3 font-semibold">Module</th>
                     <th scope="col" className="px-3 py-2 font-semibold">Groupe</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Moyenne</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">Admis</th>
-                    <th scope="col" className="py-2 pl-3 font-semibold">Réussite</th>
+                    <th scope="col" className="px-3 py-2 text-end font-semibold">Moyenne</th>
+                    <th scope="col" className="px-3 py-2 text-end font-semibold">Admis</th>
+                    <th scope="col" className="py-2 ps-3 font-semibold">Réussite</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {breakdown.map((row) => (
                     <tr key={row.key}>
-                      <td className="py-2.5 pr-3 font-medium text-night">{row.module}</td>
+                      <td className="py-2.5 pe-3 font-medium text-night">{row.module}</td>
                       <td className="px-3 py-2.5 text-slate-700">{row.group}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold text-night">
+                      <td className="px-3 py-2.5 text-end font-mono font-semibold text-night">
                         {formatNote(row.stats.moyenne)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono">
+                      <td className="px-3 py-2.5 text-end font-mono">
                         {row.stats.admis}/{row.stats.count}
                       </td>
-                      <td className="py-2.5 pl-3">
+                      <td className="py-2.5 ps-3">
                         <PassRateMeter value={row.stats.passRate} />
                       </td>
                     </tr>

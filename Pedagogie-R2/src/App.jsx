@@ -6,7 +6,7 @@ import DepartmentDashboard from "./DepartmentDashboard";
 import DeanDashboard from "./DeanDashboard";
 import RectorDashboard from "./RectorDashboard";
 import { AppDataProvider } from "./AppData";
-import { LanguageProvider } from "./i18n";
+import { LanguageProvider, translatePhrase, useLanguage } from "./i18n";
 import {
   api,
   clearSession,
@@ -28,15 +28,21 @@ const OFFLINE_ACCOUNTS = new Map(
 );
 
 function AppShell() {
+  // Abonnement à la langue : tout l'arbre se re-rend (dates, formats) sans
+  // perdre l'état (onglet actif, formulaires) lors d'un changement FR/AR/EN.
+  const { lang } = useLanguage();
   const [user, setUser] = useState(() =>
     getToken() ? getCurrentUser() : null,
   );
 
   useEffect(() => {
-    document.title = user
-      ? ROLE_TITLES[user.role] ?? "PUI R2 Pédagogie"
-      : "Connexion — PUI R2 Pédagogie";
-  }, [user]);
+    document.title = translatePhrase(
+      user
+        ? ROLE_TITLES[user.role] ?? "PUI R2 Pédagogie"
+        : "Connexion — PUI R2 Pédagogie",
+      lang,
+    );
+  }, [user, lang]);
 
   useEffect(() => {
     if (!getToken()) return;

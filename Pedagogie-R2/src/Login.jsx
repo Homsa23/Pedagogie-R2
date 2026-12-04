@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  GraduationCap,
   IdCard,
   Info,
   Loader2,
@@ -15,6 +14,8 @@ import {
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
+import UniversityEmblem from "./UniversityEmblem";
+import { LanguageSwitcher } from "./i18n";
 
 /* -------------------------------------------------------------------------- */
 /*  Configuration                                                             */
@@ -125,21 +126,14 @@ function mockAuthenticate({ matricule, password }) {
 }
 
 const INPUT_BASE =
-  "h-12 w-full rounded-xl border bg-white pl-11 text-[15px] text-night outline-none transition placeholder:text-slate-500 focus:border-accent focus:ring-4 focus:ring-accent/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+  "h-12 w-full rounded-xl border bg-white ps-11 text-[15px] text-night outline-none transition placeholder:text-slate-500 focus:border-focus focus:ring-4 focus:ring-focus/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
 
 /* -------------------------------------------------------------------------- */
 /*  Petits composants internes                                                */
 /* -------------------------------------------------------------------------- */
 
 function LogoMark({ className = "" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-xl bg-night text-white ${className}`}
-    >
-      <GraduationCap className="h-5 w-5" strokeWidth={1.9} />
-    </span>
-  );
+  return <UniversityEmblem className={className} title={UNIVERSITY_FR} />;
 }
 
 function FieldError({ id, children }) {
@@ -155,6 +149,62 @@ function FieldError({ id, children }) {
       />
       <span>{children}</span>
     </p>
+  );
+}
+
+const UNIVERSITY_AR = "جامعة باجي مختار — عنابة";
+const UNIVERSITY_FR = "Université Badji Mokhtar — Annaba";
+
+/** Identité bilingue (l'arabe reste affiché quelle que soit la langue choisie). */
+function UniversityIdentity({ inverted = false, compact = false }) {
+  return (
+    <div className="flex items-center gap-3">
+      <UniversityEmblem
+        inverted={inverted}
+        className={compact ? "h-11 w-11 shrink-0" : "h-14 w-14 shrink-0"}
+      />
+      <div className="min-w-0">
+        <p
+          lang="ar"
+          dir="rtl"
+          translate="no"
+          className={`font-semibold leading-snug ${compact ? "text-[15px]" : "text-lg"} ${
+            inverted ? "text-white" : "text-night"
+          }`}
+          style={{ fontFamily: '"Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif' }}
+        >
+          {UNIVERSITY_AR}
+        </p>
+        <p
+          lang="fr"
+          translate="no"
+          className={`mt-0.5 text-xs leading-snug ${
+            inverted ? "text-white/85" : "text-slate-600"
+          }`}
+        >
+          {UNIVERSITY_FR}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ModuleBadge({ inverted = false }) {
+  return (
+    <span
+      translate="no"
+      className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+        inverted
+          ? "border-white/30 bg-white/10 text-white"
+          : "border-brand-200 bg-brand-50 text-brand-700"
+      }`}
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-alert" />
+      <span lang="fr">R2 — Pédagogie</span> /{" "}
+      <span lang="ar">
+        البيداغوجيا
+      </span>
+    </span>
   );
 }
 
@@ -180,59 +230,35 @@ function BrandPanel() {
   return (
     <aside
       aria-label="Présentation du portail"
-      className="relative hidden overflow-hidden bg-night lg:grid lg:min-h-[100dvh] lg:grid-rows-[auto_1fr_auto] lg:px-12 lg:py-10 xl:px-16 xl:py-12"
+      className="relative hidden flex-col justify-between gap-8 bg-brand p-8 lg:flex xl:p-10"
     >
-      {/* Décor : halos et trame discrète */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute -left-40 -top-48 h-[34rem] w-[34rem] rounded-full bg-accent/20 blur-3xl" />
-        <div className="absolute -bottom-56 -right-24 h-[30rem] w-[30rem] rounded-full bg-night-hover/80 blur-3xl" />
-        <div className="absolute inset-0 opacity-[0.06] [background-image:linear-gradient(to_right,white_1px,transparent_1px),linear-gradient(to_bottom,white_1px,transparent_1px)] [background-size:48px_48px]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-night/80" />
-      </div>
+      {/* Liseré rouge institutionnel (plat, sans dégradé). */}
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-alert" />
 
-      <div className="relative flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white backdrop-blur-sm"
-        >
-          <GraduationCap className="h-5 w-5" strokeWidth={1.9} />
-        </span>
-        <div>
-          <p className="text-base font-semibold tracking-tight text-white">
-            PUI
-          </p>
-          <p className="text-xs text-slate-400">
-            Portail Universitaire Interactif
-          </p>
-        </div>
-      </div>
+      <UniversityIdentity inverted />
 
-      <div className="relative flex max-w-xl flex-col justify-center py-8">
-        <p className="w-fit rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-slate-300">
-          Année universitaire 2026 — 2027
-        </p>
-
-        <p className="mt-6 text-[2.5rem] font-semibold leading-[1.08] tracking-[-0.03em] text-white xl:text-5xl">
+      <div>
+        <ModuleBadge inverted />
+        <p className="mt-5 text-[1.9rem] font-semibold leading-[1.15] tracking-[-0.02em] text-white xl:text-[2.15rem]">
           Votre parcours pédagogique, à portée de main.
         </p>
-
-        <p className="mt-5 max-w-md text-[15px] leading-relaxed text-slate-300">
+        <p className="mt-4 max-w-md text-sm leading-relaxed text-white/85">
           Un accès unique à vos notes, votre progression et vos documents
           académiques, pensé pour le module R2 — Pédagogie.
         </p>
 
-        <ul className="mt-10 space-y-5">
+        <ul className="mt-8 space-y-4">
           {features.map(({ icon: Icon, title, description }) => (
-            <li key={title} className="flex items-start gap-3.5">
+            <li key={title} className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] text-slate-200"
+                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white text-brand"
               >
                 <Icon className="h-4 w-4" strokeWidth={1.8} />
               </span>
               <div>
-                <p className="text-sm font-medium text-white">{title}</p>
-                <p className="mt-0.5 text-sm leading-relaxed text-slate-400">
+                <p className="text-sm font-semibold text-white">{title}</p>
+                <p className="mt-0.5 text-[13px] leading-relaxed text-white/80">
                   {description}
                 </p>
               </div>
@@ -241,9 +267,9 @@ function BrandPanel() {
         </ul>
       </div>
 
-      <div className="relative border-t border-white/10 pt-6">
-        <p className="text-xs text-slate-400">
-          © 2026 PUI — R2 Pédagogie. Tous droits réservés.
+      <div className="border-t border-white/20 pt-5">
+        <p className="text-xs text-white/80">
+          Année universitaire 2026 — 2027 · © 2026 PUI — R2 Pédagogie. Tous droits réservés.
         </p>
       </div>
     </aside>
@@ -344,24 +370,28 @@ export default function Login({ onSubmit, onSuccess }) {
   }`;
 
   return (
-    <div className="min-h-[100dvh] bg-canvas lg:grid lg:grid-cols-[1.05fr_1fr]">
-      <BrandPanel />
+    <div className="relative flex min-h-[100dvh] flex-col bg-canvas">
+      <div className="absolute end-3 top-3 z-10 sm:end-5 sm:top-5">
+        <LanguageSwitcher />
+      </div>
 
-      <div className="relative flex min-h-[100dvh] flex-col bg-canvas">
-        {/* Fond pointillé très discret */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-40 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_72%)]"
-        />
+      <main className="flex flex-1 items-center justify-center px-3 pb-8 pt-16 sm:px-6 sm:pt-20 lg:py-10">
+        <div className="grid w-full max-w-md overflow-hidden rounded-2xl border border-line bg-white animate-rise lg:max-w-5xl lg:grid-cols-[1.05fr_1fr]">
+          <BrandPanel />
 
-        <main className="relative flex flex-1 items-center justify-center px-4 py-6 sm:px-6 sm:py-10 lg:px-10 lg:py-7">
-          <div className="w-full max-w-[30rem] animate-rise">
+          <div className="flex flex-col">
+            {/* Bandeau d'identité mobile / tablette (panneau vert masqué). */}
+            <div className="relative border-b border-line bg-brand px-5 py-4 lg:hidden">
+              <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-alert" />
+              <UniversityIdentity inverted compact />
+            </div>
+
             <section
               aria-labelledby="login-title"
-              className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-8 xl:p-10"
+              className="flex-1 p-5 sm:p-8 xl:p-10"
             >
-              <div className="flex items-start justify-between gap-4">
-                <LogoMark className="h-11 w-11" />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <ModuleBadge />
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-slate-600">
                   <ShieldCheck
                     aria-hidden="true"
@@ -374,14 +404,14 @@ export default function Login({ onSubmit, onSuccess }) {
 
               <h1
                 id="login-title"
-                className="mt-6 text-[1.375rem] font-semibold leading-tight tracking-[-0.02em] text-night sm:text-2xl"
+                className="mt-5 text-[1.3rem] font-semibold leading-tight tracking-[-0.02em] text-night sm:text-2xl"
               >
                 Portail Universitaire Interactif
               </h1>
-              <p className="mt-1.5 text-sm font-medium text-slate-500">
-                Module R2 — Pédagogie
+              <p className="mt-1.5 text-sm text-slate-600">
+                Université Badji Mokhtar — Annaba · Portail Universitaire Interactif (PUI)
               </p>
-              <p className="mt-5 text-sm leading-relaxed text-slate-600">
+              <p className="mt-3 text-sm leading-relaxed text-slate-600">
                 Connectez-vous à votre espace académique.
               </p>
 
@@ -402,7 +432,7 @@ export default function Login({ onSubmit, onSuccess }) {
                   <div className="relative">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
+                      className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3.5 text-slate-400"
                     >
                       <IdCard className="h-[18px] w-[18px]" strokeWidth={1.8} />
                     </span>
@@ -424,7 +454,7 @@ export default function Login({ onSubmit, onSuccess }) {
                       readOnly={isSubmitting}
                       aria-invalid={Boolean(errors.matricule)}
                       aria-describedby={matriculeDescribedBy}
-                      className={`${INPUT_BASE} pr-4 ${
+                      className={`${INPUT_BASE} pe-4 ${
                         errors.matricule
                           ? "border-red-400 focus:border-red-500 focus:ring-red-500/15"
                           : "border-line"
@@ -449,7 +479,7 @@ export default function Login({ onSubmit, onSuccess }) {
                   <div className="relative">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
+                      className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3.5 text-slate-400"
                     >
                       <LockKeyhole
                         className="h-[18px] w-[18px]"
@@ -472,7 +502,7 @@ export default function Login({ onSubmit, onSuccess }) {
                       readOnly={isSubmitting}
                       aria-invalid={Boolean(errors.password)}
                       aria-describedby={passwordDescribedBy}
-                      className={`${INPUT_BASE} pl-11 pr-12 ${
+                      className={`${INPUT_BASE} ps-11 pe-12 ${
                         errors.password
                           ? "border-red-400 focus:border-red-500 focus:ring-red-500/15"
                           : "border-line"
@@ -488,7 +518,7 @@ export default function Login({ onSubmit, onSuccess }) {
                       }
                       aria-pressed={showPassword}
                       aria-controls="password"
-                      className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-slate-500 transition-colors hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                      className="absolute inset-y-0 end-0 flex w-11 items-center justify-center rounded-e-xl text-slate-500 transition-colors hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
                     >
                       {showPassword ? (
                         <EyeOff
@@ -542,7 +572,7 @@ export default function Login({ onSubmit, onSuccess }) {
                           setErrors({});
                           setFormError("");
                         }}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-night transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-night transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         {account.shortLabel}
                       </button>
@@ -585,7 +615,7 @@ export default function Login({ onSubmit, onSuccess }) {
                   type="submit"
                   disabled={isSubmitting}
                   aria-busy={isSubmitting}
-                  className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-night px-5 text-sm font-semibold text-white transition-colors hover:bg-night-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-70"
+                  className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   {isSubmitting ? (
                     <>
@@ -610,18 +640,18 @@ export default function Login({ onSubmit, onSuccess }) {
               </form>
 
               <div className="mt-5 border-t border-line pt-4">
-                <p className="text-xs leading-relaxed text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-600">
                   Difficulté d'accès ? Contactez le service de scolarité.
                 </p>
               </div>
             </section>
-
-            <p className="mt-6 text-center text-xs leading-relaxed text-slate-500">
-              Accès réservé aux étudiants et personnels de l'université.
-            </p>
           </div>
-        </main>
-      </div>
+        </div>
+      </main>
+
+      <p className="px-4 pb-6 text-center text-xs leading-relaxed text-slate-600">
+        Accès réservé aux étudiants et personnels de l'université.
+      </p>
     </div>
   );
 }

@@ -6,14 +6,35 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Consolas",
     monospace;
 
-  /* Palette du portail — modifiez ces valeurs pour re-brander l'interface. */
+  /* ---------------------------------------------------------------------- */
+  /*  Palette Université Badji Mokhtar — Annaba : Blanc · Vert · Rouge       */
+  /*  Toutes les paires texte/fond respectent WCAG 2.1 AA (≥ 4,5:1).         */
+  /* ---------------------------------------------------------------------- */
+
+  /* Texte principal (ardoise foncée) — 17,8:1 sur blanc. */
   --color-night: #0f172a;
-  --color-night-hover: #172554;
-  --color-accent: #2563eb;
+  --color-night-hover: #1e293b;
+
+  /* Vert institutionnel : boutons primaires, pastilles actives — 7,9:1. */
+  --color-brand: #006633;
+  --color-brand-hover: #004d26;
+  --color-brand-700: #005229;
+  --color-brand-200: #b3d9c4;
+  --color-brand-100: #d6ece0;
+  --color-brand-50: #eef7f2;
+
+  /* Libellés de section, icônes, liens (vert) ; anneau de focus (#15803D). */
+  --color-accent: #006633;
+  --color-focus: #15803d;
+
+  /* Rouge : alertes, maintenance, refus. */
+  --color-alert: #c8102e;
+  --color-danger: #991b1b;
+  --color-danger-bg: #fee2e2;
+
+  /* Surfaces. */
   --color-canvas: #f8fafc;
   --color-line: #e2e8f0;
-  --color-danger-bg: #fee2e2;
-  --color-danger: #991b1b;
 }
 
 @layer base {
@@ -29,16 +50,35 @@
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
+    background-color: color-mix(in srgb, var(--color-brand) 18%, transparent);
   }
 
   html[dir="rtl"] body {
-    font-family: "Segoe UI", "Tahoma", "Noto Sans Arabic", sans-serif;
+    font-family: "Segoe UI", "Tahoma", "Noto Sans Arabic", "Arial", sans-serif;
   }
 
-  html[dir="rtl"] .font-mono {
+  /* Codes, matricules, horaires : toujours de gauche à droite. */
+  html[dir="rtl"] .font-mono,
+  html[dir="rtl"] input[type="password"],
+  html[dir="rtl"] [data-ltr] {
     direction: ltr;
-    unicode-bidi: embed;
+    unicode-bidi: isolate;
+  }
+
+  /* L'arabe n'utilise pas de capitales : pas d'espacement de lettres. */
+  html[dir="rtl"] .uppercase {
+    letter-spacing: 0 !important;
+    text-transform: none;
+  }
+
+  /* Icônes directionnelles inversées en RTL. */
+  html[dir="rtl"] .lucide-arrow-right,
+  html[dir="rtl"] .lucide-arrow-left,
+  html[dir="rtl"] .lucide-chevron-right,
+  html[dir="rtl"] .lucide-chevron-left,
+  html[dir="rtl"] .lucide-log-out,
+  html[dir="rtl"] .lucide-send {
+    transform: scaleX(-1);
   }
 }
 

@@ -40,10 +40,10 @@ export const ROLE_LABELS = {
 };
 
 const ROLE_BADGES = {
-  N3: "border-slate-300 bg-night text-white",
-  N2: "border-blue-200 bg-blue-50 text-blue-700",
-  N1: "border-violet-200 bg-violet-50 text-violet-700",
-  A2: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  N3: "border-brand bg-brand text-white",
+  N2: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]",
+  N1: "border-brand-200 bg-brand-50 text-brand-700",
+  A2: "border-slate-300 bg-slate-100 text-slate-700",
 };
 
 const ALL_TEACHERS = "__all__";
@@ -116,9 +116,9 @@ function HierarchyStrip({ role }) {
             <span
               className={`rounded-full border px-2.5 py-1 font-medium ${
                 isMe
-                  ? "border-night bg-night text-white"
+                  ? "border-brand bg-brand text-white"
                   : linked
-                    ? "border-accent bg-blue-50 text-accent"
+                    ? "border-accent bg-brand-50 text-accent"
                     : "border-slate-200 bg-white text-slate-400"
               }`}
             >
@@ -293,7 +293,7 @@ function MessageCard({ message, user, onReply, onFeedback }) {
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              sent ? "bg-slate-100 text-slate-600" : "bg-blue-50 text-accent"
+              sent ? "bg-slate-100 text-slate-600" : "bg-brand-50 text-accent"
             }`}
           >
             {sent ? "Envoyé" : "Reçu"}
@@ -561,7 +561,7 @@ export function MessagesTab({ user }) {
             )}
           </div>
 
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="msg-recipient" className={labelClasses}>
                 Destinataire
@@ -696,7 +696,7 @@ export function MessagesTab({ user }) {
               aria-selected={filter === item.id}
               onClick={() => setFilter(item.id)}
               className={`rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                filter === item.id ? "bg-night text-white" : "text-slate-600 hover:text-night"
+                filter === item.id ? "bg-brand text-white" : "text-slate-600 hover:text-night"
               }`}
             >
               {item.label}

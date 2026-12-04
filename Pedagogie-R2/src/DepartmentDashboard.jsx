@@ -75,12 +75,12 @@ function DepartmentInfoStrip({
       aria-label="Informations département"
       className="border-b border-slate-200 bg-white"
     >
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-night text-[11px] font-semibold text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white"
             >
               N1
             </span>
@@ -94,20 +94,20 @@ function DepartmentInfoStrip({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:ms-auto">
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-600">
-              {pendingJustifs} justificatif{pendingJustifs > 1 ? "s" : ""}
+              {`${pendingJustifs} ${pendingJustifs > 1 ? "justificatifs" : "justificatif"}`}
             </span>
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-600">
-              {pendingMakeups} rattrapage{pendingMakeups > 1 ? "s" : ""}
+              {`${pendingMakeups} ${pendingMakeups > 1 ? "rattrapages" : "rattrapage"}`}
             </span>
             {pendingSuggested > 0 && (
-              <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">
+              <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[10px] font-semibold text-brand-700">
                 {pendingSuggested} EDT suggéré{pendingSuggested > 1 ? "s" : ""}
               </span>
             )}
             <span className="inline-flex items-center rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[10px] font-semibold text-[#991B1B]">
-              {alertsCount} alerte{alertsCount > 1 ? "s" : ""} absence
+              {`${alertsCount} ${alertsCount > 1 ? "alertes absence" : "alerte absence"}`}
             </span>
           </div>
         </div>
@@ -168,7 +168,7 @@ function LevelSelectionView({ levels, sessions, edtLevelStatus, onSelect }) {
         </span>
       </div>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {levels.map((level) => {
           const levelSessions = sessions.filter(
             (item) => item.promo === level.name,
@@ -180,10 +180,10 @@ function LevelSelectionView({ levels, sessions, edtLevelStatus, onSelect }) {
               key={level.id}
               type="button"
               onClick={() => onSelect(level.id)}
-              className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+              className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-4 text-start transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md bg-night px-2 text-[11px] font-semibold tracking-wide text-white">
+                <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md bg-brand px-2 text-[11px] font-semibold tracking-wide text-white">
                   {levelCode(level.name)}
                 </span>
                 <LevelStatusPill published={isPublished} />
@@ -227,13 +227,13 @@ function EditableSessionCard({ session, locked, onEdit, onDelete }) {
 
   return (
     <article
-      className={`rounded-md border border-slate-200 border-l-4 bg-white p-2 ${styles.accent}`}
+      className={`rounded-md border border-slate-200 border-s-4 bg-white p-2 ${styles.accent}`}
     >
       <button
         type="button"
         onClick={() => onEdit(session)}
         disabled={locked}
-        className="block w-full text-left disabled:cursor-default"
+        className="block w-full text-start disabled:cursor-default"
         aria-label={`Modifier ${session.module} — ${session.group}`}
       >
         <div className="flex items-start justify-between gap-1">
@@ -378,7 +378,7 @@ function SessionEditorModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="modal-module" className={labelClasses}>
                 Module
@@ -803,7 +803,7 @@ function LevelTimetableEditor({ level, onBack }) {
             Horodatage automatique
           </span>
         </div>
-        <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+        <ol className="mt-3 grid gap-4 sm:grid-cols-3">
           {w1Timeline.map((step) => (
             <li
               key={step.id}
@@ -848,7 +848,7 @@ function LevelTimetableEditor({ level, onBack }) {
       )}
 
       <div className="mt-4 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white lg:block">
-        <table className="w-full min-w-[980px] table-fixed border-collapse text-left">
+        <table className="w-full min-w-[980px] table-fixed border-collapse text-start">
           <colgroup>
             <col className="w-[104px]" />
             {DAYS.map((day) => (
@@ -859,7 +859,7 @@ function LevelTimetableEditor({ level, onBack }) {
             <tr className="bg-slate-50">
               <th
                 scope="col"
-                className="border-b border-r border-slate-200 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500"
+                className="border-b border-e border-slate-200 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500"
               >
                 Horaire
               </th>
@@ -867,7 +867,7 @@ function LevelTimetableEditor({ level, onBack }) {
                 <th
                   key={day.id}
                   scope="col"
-                  className="border-b border-r border-slate-200 px-3 py-2.5 text-xs font-semibold text-night last:border-r-0"
+                  className="border-b border-e border-slate-200 px-3 py-2.5 text-xs font-semibold text-night last:border-e-0"
                 >
                   {day.label}{" "}
                   <span className="font-normal text-slate-500">
@@ -883,7 +883,7 @@ function LevelTimetableEditor({ level, onBack }) {
                 <tr key={slot.id} className="bg-[#F1F5F9]">
                   <th
                     scope="row"
-                    className="border-t border-r border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600"
+                    className="border-t border-e border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600"
                   >
                     {slot.start} – {slot.end}
                   </th>
@@ -901,7 +901,7 @@ function LevelTimetableEditor({ level, onBack }) {
                 <tr key={slot.id}>
                   <th
                     scope="row"
-                    className="border-t border-r border-slate-200 bg-slate-50 px-3 py-2.5 align-top text-[11px] font-medium text-slate-600"
+                    className="border-t border-e border-slate-200 bg-slate-50 px-3 py-2.5 align-top text-[11px] font-medium text-slate-600"
                   >
                     {slot.start} – {slot.end}
                   </th>
@@ -913,7 +913,7 @@ function LevelTimetableEditor({ level, onBack }) {
                     return (
                       <td
                         key={`${day.id}-${slot.id}`}
-                        className="border-t border-r border-slate-200 p-1.5 align-top last:border-r-0"
+                        className="border-t border-e border-slate-200 p-1.5 align-top last:border-e-0"
                       >
                         {cellSessions.length > 0 ? (
                           <div className="space-y-1.5">
@@ -969,7 +969,7 @@ function LevelTimetableEditor({ level, onBack }) {
               aria-pressed={selectedDay === day.id}
               className={`rounded-lg px-1 py-2 text-[11px] font-medium ${
                 selectedDay === day.id
-                  ? "bg-night text-white"
+                  ? "bg-brand text-white"
                   : "text-slate-600 hover:bg-slate-50"
               }`}
             >
@@ -1148,7 +1148,7 @@ function DepartmentSallesTab() {
             onClick={() => setSubTab("salles")}
             className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               subTab === "salles"
-                ? "bg-night text-white"
+                ? "bg-brand text-white"
                 : "text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -1159,7 +1159,7 @@ function DepartmentSallesTab() {
             onClick={() => setSubTab("annees")}
             className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               subTab === "annees"
-                ? "bg-night text-white"
+                ? "bg-brand text-white"
                 : "text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -1178,7 +1178,7 @@ function DepartmentSallesTab() {
             de l'ajout d'une séance dans l'EDT.
           </p>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rooms.map((room) => {
               const isMaint = room.status === "maintenance";
               return (
@@ -1306,7 +1306,7 @@ function DepartmentSallesTab() {
 
           {feedback && <Notice tone={feedback.tone}>{feedback.text}</Notice>}
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {academicLevels.map((lvl) => (
               <article
                 key={lvl.id}
@@ -1827,7 +1827,7 @@ function DepartmentDemandesTab({ user }) {
                           : suggestion.status === "conflict"
                             ? "bg-[#FEE2E2] text-[#991B1B]"
                             : suggestion.status === "received"
-                              ? "border border-blue-200 bg-blue-50 text-blue-700"
+                              ? "border border-brand-200 bg-brand-50 text-brand-700"
                               : "bg-[#FEF3C7] text-[#92400E]"
                       }`}
                     >
@@ -2261,7 +2261,7 @@ export default function DepartmentDashboard({ user, onLogout }) {
         alertsCount={flaggedStudents.length}
       />
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "edt" && <DepartmentEdtTab />}
         {activeTab === "salles" && <DepartmentSallesTab />}
         {activeTab === "demandes" && <DepartmentDemandesTab user={user} />}

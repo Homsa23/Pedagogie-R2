@@ -53,6 +53,7 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api, isBackendConnected, sync } from "./services/api";
+import { currentLocale } from "./i18n";
 import { MessagesTab } from "./Messaging";
 import { TeacherGradesView } from "./ProgresGrades";
 
@@ -246,12 +247,12 @@ function TeacherInfoStrip({ user }) {
       aria-label="Informations enseignant"
       className="border-b border-slate-200 bg-white"
     >
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-night text-[11px] font-semibold text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white"
             >
               {initials}
             </span>
@@ -266,7 +267,7 @@ function TeacherInfoStrip({ user }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:ms-auto">
             <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-600">
               <BookOpen
                 aria-hidden="true"
@@ -431,7 +432,7 @@ function TeacherNextSession({ nextSession, whenLabel, onLaunchCall }) {
       className="mt-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-night px-2.5 py-1 text-[11px] font-semibold text-white">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-white">
           <Clock aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
           Prochaine séance
         </span>
@@ -552,7 +553,7 @@ function AnnouncementSection({ user }) {
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor="ann-category" className={labelClasses}>
               Catégorie
@@ -769,7 +770,7 @@ function MakeupSection({ user }) {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label htmlFor="rat-module" className={labelClasses}>
               Module
@@ -1000,7 +1001,7 @@ const SUGGESTED_EDT_BADGES = {
   },
   received: {
     label: "Réception confirmée par N1",
-    cls: "border border-blue-200 bg-blue-50 text-blue-700",
+    cls: "border border-brand-200 bg-brand-50 text-brand-700",
   },
   feasible: {
     label: "Validé & intégré par N1",
@@ -1133,7 +1134,7 @@ function SuggestedEdtSection({ user }) {
       </div>
 
       <form onSubmit={handleSendProposal} className="mt-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label htmlFor="sedt-promo" className={labelClasses}>
               Promo / Niveau
@@ -1376,7 +1377,7 @@ function SuggestedEdtSection({ user }) {
                     ))}
                   </ul>
                   {item.receivedAt && (
-                    <p className="mt-1.5 text-[10px] text-blue-700">
+                    <p className="mt-1.5 text-[10px] text-brand-700">
                       Réception confirmée par N1 le {item.receivedAt}
                     </p>
                   )}
@@ -1755,7 +1756,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
         </p>
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+      <div className="mt-4 grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         <QrPanel
           session={session}
           qrToken={qrToken}
@@ -1909,7 +1910,7 @@ function TeacherScheduleCell({ session }) {
 
   return (
     <div
-      className={`min-h-[66px] rounded-md border border-slate-200 border-l-4 bg-white p-2 ${styles.accent}`}
+      className={`min-h-[66px] rounded-md border border-slate-200 border-s-4 bg-white p-2 ${styles.accent}`}
     >
       <p className="text-[11px] font-semibold leading-snug text-night">
         {session.module}
@@ -1988,7 +1989,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
               aria-pressed={view === option.id}
               className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 view === option.id
-                  ? "bg-night text-white"
+                  ? "bg-brand text-white"
                   : "text-slate-600 hover:bg-slate-50 hover:text-night"
               }`}
             >
@@ -2046,7 +2047,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
                 aria-pressed={selectedDay === day.id}
                 className={`rounded-lg px-1 py-2 text-[11px] font-medium transition-colors ${
                   selectedDay === day.id
-                    ? "bg-night text-white"
+                    ? "bg-brand text-white"
                     : "text-slate-600 hover:bg-slate-50 hover:text-night"
                 }`}
               >
@@ -2077,7 +2078,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
           </div>
 
           <div className="mt-6 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white lg:block">
-            <table className="w-full min-w-[840px] border-collapse text-left">
+            <table className="w-full min-w-[840px] border-collapse text-start">
               <thead>
                 <tr className="bg-slate-50">
                   <th
@@ -2090,10 +2091,10 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
                     <th
                       key={day.id}
                       scope="col"
-                      className="border-b border-l border-slate-200 px-2 py-2.5 text-[11px] font-semibold text-night"
+                      className="border-b border-s border-slate-200 px-2 py-2.5 text-[11px] font-semibold text-night"
                     >
                       {day.label}
-                      <span className="ml-1 font-normal text-slate-500">
+                      <span className="ms-1 font-normal text-slate-500">
                         {day.numeric}
                       </span>
                     </th>
@@ -2112,7 +2113,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
                       </th>
                       <td
                         colSpan={DAYS.length}
-                        className="border-t border-l border-slate-200 px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500"
+                        className="border-t border-s border-slate-200 px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500"
                       >
                         Pause
                       </td>
@@ -2131,7 +2132,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
                       {DAYS.map((day) => (
                         <td
                           key={`${day.id}-${slot.id}`}
-                          className="border-l border-t border-slate-200 p-1.5 align-top"
+                          className="border-s border-t border-slate-200 p-1.5 align-top"
                         >
                           <TeacherScheduleCell
                             session={sessionMap.get(`${day.id}:${slot.id}`)}
@@ -2230,7 +2231,7 @@ function ResourceCard({ resource, onNewVersion }) {
         </span>
       </div>
 
-      <h3 className="mt-4 text-[15px] font-semibold text-night">
+      <h3 translate="no" dir="auto" className="mt-4 text-[15px] font-semibold text-night">
         {resource.title}
       </h3>
       <p className="mt-1 text-xs leading-relaxed text-slate-500">
@@ -2377,7 +2378,7 @@ function TeacherResourcesTab({ user }) {
         </h2>
 
         <form onSubmit={handleSubmit} className="mt-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2 lg:col-span-3">
               <label htmlFor="res-title" className={labelClasses}>
                 Titre du document
@@ -2475,7 +2476,7 @@ function TeacherResourcesTab({ user }) {
                 ref={fileRef}
                 accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className="mt-1.5 block w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-night"
+                className="mt-1.5 block w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 file:me-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-night"
               />
             </div>
           </div>
@@ -2542,7 +2543,7 @@ function TeacherResourcesTab({ user }) {
         </div>
 
         {visible.length > 0 ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {visible.map((resource) => (
               <ResourceCard
                 key={resource.id}
@@ -2686,7 +2687,7 @@ export default function TeacherDashboard({ user, onLogout }) {
     .filter((item) => item.day === todayDayId)
     .sort((a, b) => SLOT_INDEX.get(a.slot) - SLOT_INDEX.get(b.slot));
   const todayDateLabel = capitalizeLabel(
-    new Intl.DateTimeFormat("fr-FR", {
+    new Intl.DateTimeFormat(currentLocale(), {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -2725,7 +2726,7 @@ export default function TeacherDashboard({ user, onLogout }) {
 
       <TeacherInfoStrip user={user} />
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         <div className={activeTab === "home" ? "" : "hidden"}>
           <TeacherTodayPlan
             todaySessions={todaySessions}

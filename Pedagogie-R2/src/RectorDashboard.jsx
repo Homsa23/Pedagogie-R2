@@ -88,12 +88,12 @@ function EdtPill({ status }) {
 function RectorInfoStrip({ user, counters }) {
   return (
     <section aria-label="Supervision rectorat" className="border-b border-slate-200 bg-white">
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-night text-[11px] font-semibold text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white"
             >
               N3
             </span>
@@ -108,7 +108,7 @@ function RectorInfoStrip({ user, counters }) {
             </div>
           </div>
 
-          <ul className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+          <ul className="flex flex-wrap items-center gap-1.5 sm:ms-auto">
             {counters.map((item) => (
               <li
                 key={item.label}
@@ -219,7 +219,7 @@ function RectorSupervisionTab({ user }) {
                   <span
                     className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                       faculty.connected
-                        ? "border-blue-200 bg-blue-50 text-accent"
+                        ? "border-brand-200 bg-brand-50 text-accent"
                         : "border-slate-200 bg-slate-50 text-slate-500"
                     }`}
                   >
@@ -449,7 +449,7 @@ export default function RectorDashboard({ user, onLogout }) {
 
       <RectorInfoStrip user={user} counters={counters} />
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "supervision" && <RectorSupervisionTab user={user} />}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && <RectorProfileTab user={user} onLogout={onLogout} />}

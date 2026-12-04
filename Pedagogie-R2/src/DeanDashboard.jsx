@@ -39,12 +39,12 @@ function DeanInfoStrip({ user, pendingExclusions }) {
       aria-label="Informations faculté"
       className="border-b border-slate-200 bg-white"
     >
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-night text-[11px] font-semibold text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white"
             >
               N2
             </span>
@@ -58,7 +58,7 @@ function DeanInfoStrip({ user, pendingExclusions }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:ms-auto">
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-600">
               {pendingExclusions} proposition{pendingExclusions > 1 ? "s" : ""} W3
               en attente
@@ -518,7 +518,7 @@ export default function DeanDashboard({ user, onLogout }) {
 
       <DeanInfoStrip user={user} pendingExclusions={pendingExclusions} />
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "exclusions" && <DeanExclusionsTab />}
         {activeTab === "supervision" && <DeanSupervisionTab />}
         {activeTab === "messages" && <MessagesTab user={user} />}
