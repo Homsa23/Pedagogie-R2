@@ -161,7 +161,8 @@ function UniversityIdentity({ inverted = false, compact = false }) {
     <div className="flex items-center gap-3">
       <UniversityEmblem
         inverted={inverted}
-        className={compact ? "h-11 w-11 shrink-0" : "h-14 w-14 shrink-0"}
+        shape="circle"
+        className={compact ? "h-12 w-12 shrink-0" : "h-16 w-16 shrink-0"}
       />
       <div className="min-w-0">
         <p

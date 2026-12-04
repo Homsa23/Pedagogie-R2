@@ -41,7 +41,7 @@ export const secondaryButtonClasses =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
 
 export function BrandMark() {
-  return <UniversityEmblem className="h-9 w-9 shrink-0" />;
+  return <UniversityEmblem shape="circle" className="h-10 w-10 shrink-0" />;
 }
 
 export function TypeBadge({ type }) {
