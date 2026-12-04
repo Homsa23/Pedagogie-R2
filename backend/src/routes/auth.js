@@ -45,7 +45,7 @@ router.post("/login", (req, res) => {
   });
 });
 
-router.get("/me", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+router.get("/me", requireAuth, requireRole(...ALL_ROLES, "A3"), (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 

@@ -17,6 +17,13 @@ import auditRoutes from "./routes/audit.js";
 import exportRoutes from "./routes/exports.js";
 import mockRoutes from "./routes/mocks.js";
 import messagesRoutes from "./routes/messages.js";
+import { ensureR2Kit } from "./r2/kit.js";
+import { runScheduledTasks } from "./r2/services.js";
+import r2CoreRoutes from "./r2/routes/core.js";
+import r2WorkloadRoutes from "./r2/routes/workload.js";
+import r2TimetableRoutes from "./r2/routes/timetable.js";
+import r2AttendanceRoutes from "./r2/routes/attendance.js";
+import r2ReportRoutes from "./r2/routes/reports.js";
 
 const PORT = Number(process.env.PORT || 8000);
 
@@ -30,6 +37,8 @@ const N3_WRITE_ALLOWLIST = [
   { method: "POST", pattern: /^\/api\/messages\/?$/ },
   { method: "POST", pattern: /^\/api\/notifications\/(read-all|[^/]+\/read)\/?$/ },
   { method: "POST", pattern: /^\/api\/auth\/login\/?$/ },
+  // RG-19 / C-01 : le rectorat saisit le calendrier universitaire.
+  { method: "PUT", pattern: /^\/api\/r2\/calendar\/?$/ },
 ];
 
 function rectorReadOnly(req, res, next) {
@@ -71,6 +80,10 @@ export async function createApp() {
   const extended = ensureSeedExtensions();
   if (extended.length > 0) {
     console.log(`[seed] Données complétées : ${extended.join(", ")}.`);
+  }
+  const kit = ensureR2Kit();
+  if (kit) {
+    console.log(`[seed] Kit CDC v2.0 installé : ${kit.students} étudiants, ${kit.sessions} séances types, ${kit.history} séances d'historique.`);
   }
 
   const app = express();
@@ -129,6 +142,12 @@ export async function createApp() {
   app.use("/api", messagesRoutes);
   app.use("/api", auditRoutes);
   app.use("/api", exportRoutes);
+  // CDC v2.0 — modules M0 à M6
+  app.use("/api/r2", r2CoreRoutes);
+  app.use("/api/r2", r2WorkloadRoutes);
+  app.use("/api/r2", r2TimetableRoutes);
+  app.use("/api/r2", r2AttendanceRoutes);
+  app.use("/api/r2", r2ReportRoutes);
   app.use("/mock", mockRoutes);
 
   mountSwagger(app);
@@ -153,8 +172,22 @@ export async function createApp() {
   return { app, seeded };
 }
 
+/** Tâches planifiées : relance RG-17 et détection d'absence enseignant RG-14. */
+export function startScheduler(intervalMs = 20000) {
+  const tick = () => {
+    try {
+      runScheduledTasks();
+    } catch (error) {
+      console.warn("[r2:tâches]", error.message);
+    }
+  };
+  tick();
+  return setInterval(tick, intervalMs);
+}
+
 async function start() {
   const { app } = await createApp();
+  startScheduler();
   app.listen(PORT, () => {
     console.log("");
     console.log("  PUI — R2 Pédagogie · API");

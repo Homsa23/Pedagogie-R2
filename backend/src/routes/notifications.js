@@ -1,12 +1,17 @@
 import express from "express";
 import { filter, find, list, update } from "../db.js";
 import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
+import { audienceMatches } from "../r2/services.js";
+
+const ROLES = [...ALL_ROLES, "A3"];
 
 const router = express.Router();
 
 function visibleNotifications(user) {
   return list("notifications")
     .filter((item) => {
+      // M4 : notifications ciblées (destinataires, groupes, rôle dans un département).
+      if (item.audience) return audienceMatches(item.audience, user);
       if (!(item.targetRoles ?? []).includes(user.role)) return false;
       if (
         item.targetMatricule &&
@@ -27,25 +32,25 @@ function visibleNotifications(user) {
     );
 }
 
-router.get("/notifications", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+router.get("/notifications", requireAuth, requireRole(...ROLES), (req, res) => {
   res.json(visibleNotifications(req.user));
 });
 
-router.post("/notifications/read-all", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+router.post("/notifications/read-all", requireAuth, requireRole(...ROLES), (req, res) => {
   const visible = filter("notifications", (item) =>
     visibleNotifications(req.user).some((entry) => entry.id === item.id),
   );
   visible.forEach((item) => {
-    if (!(item.readBy ?? []).includes(req.user.role)) {
+    if (!(item.readBy ?? []).includes(req.user.matricule)) {
       update("notifications", item.id, {
-        readBy: [...(item.readBy ?? []), req.user.role],
+        readBy: [...(item.readBy ?? []), req.user.matricule],
       });
     }
   });
   res.json({ ok: true, count: visible.length });
 });
 
-router.post("/notifications/:id/read", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+router.post("/notifications/:id/read", requireAuth, requireRole(...ROLES), (req, res) => {
   const notification = find(
     "notifications",
     (item) => item.id === req.params.id,
@@ -54,7 +59,7 @@ router.post("/notifications/:id/read", requireAuth, requireRole(...ALL_ROLES), (
     return res.status(404).json({ error: "Notification introuvable." });
   }
   const updated = update("notifications", notification.id, {
-    readBy: [...new Set([...(notification.readBy ?? []), req.user.role])],
+    readBy: [...new Set([...(notification.readBy ?? []), req.user.matricule])],
   });
   res.json(updated);
 });

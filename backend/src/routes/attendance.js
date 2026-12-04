@@ -579,8 +579,9 @@ router.post(
 router.get(
   "/absences/:id/justificatif/download",
   requireAuth,
-  // Pièces sensibles (médicales) : l'étudiant concerné, le N1 qui instruit, le N2.
-  requireRole("A1", "N1", "N2"),
+  // Loi 18-07 : pièces sensibles (parfois médicales) visibles uniquement par
+  // l'étudiant concerné et le chef de département qui instruit (N1).
+  requireRole("A1", "N1"),
   (req, res) => {
     const absence = find("absences", (item) => item.id === req.params.id);
     if (!absence) return res.status(404).json({ error: "Absence introuvable." });
