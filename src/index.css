@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Consolas",
+    monospace;
+
+  /* Palette du portail — modifiez ces valeurs pour re-brander l'interface. */
+  --color-night: #0f172a;
+  --color-night-hover: #172554;
+  --color-accent: #2563eb;
+  --color-canvas: #f8fafc;
+  --color-line: #e2e8f0;
+  --color-danger-bg: #fee2e2;
+  --color-danger: #991b1b;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-night);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  }
+
+  html[dir="rtl"] body {
+    font-family: "Segoe UI", "Tahoma", "Noto Sans Arabic", sans-serif;
+  }
+
+  html[dir="rtl"] .font-mono {
+    direction: ltr;
+    unicode-bidi: embed;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-rise {
+    animation: rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-rise-late {
+    animation: rise-in 0.55s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}

@@ -1,0 +1,2171 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { api, getToken, sync } from "./services/api";
+
+export const DAYS = [
+  { id: "dimanche", short: "Dim", label: "Dimanche", numeric: "06" },
+  { id: "lundi", short: "Lun", label: "Lundi", numeric: "07" },
+  { id: "mardi", short: "Mar", label: "Mardi", numeric: "08" },
+  { id: "mercredi", short: "Mer", label: "Mercredi", numeric: "09" },
+  { id: "jeudi", short: "Jeu", label: "Jeudi", numeric: "10" },
+];
+
+export const JS_DAY_IDS = [
+  "dimanche",
+  "lundi",
+  "mardi",
+  "mercredi",
+  "jeudi",
+  "vendredi",
+  "samedi",
+];
+
+export const TIME_SLOTS = [
+  { id: "08:00", start: "08:00", end: "09:30" },
+  { id: "09:30", start: "09:30", end: "11:00" },
+  { id: "11:00", start: "11:00", end: "12:30" },
+  { id: "pause", start: "12:30", end: "13:00", isBreak: true },
+  { id: "13:00", start: "13:00", end: "14:30" },
+  { id: "14:30", start: "14:30", end: "16:00" },
+  { id: "16:00", start: "16:00", end: "17:30" },
+];
+
+export const SLOT_INDEX = new Map(
+  TIME_SLOTS.map((slot, index) => [slot.id, index]),
+);
+
+export const SPECIALTIES = ["Informatique", "Mathématiques"];
+export const PROMOS = ["Licence 3", "Licence 2", "Master 1"];
+export const GROUPS = ["Groupe 1", "Groupe 2", "Groupe 3"];
+
+export const TEACHERS = [
+  "Dr. Amine Benali",
+  "Mme Salima Cherif",
+  "Pr. Nadia Mansouri",
+  "Mme Lila Zerrouki",
+  "Pr. Yacine Boudjema",
+  "M. Sofiane Amrani",
+  "M. Mehdi Khelifi",
+  "Mme Sarah Ouali",
+];
+
+export const MODULES = [
+  {
+    code: "INF 301",
+    name: "Algorithmique",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 54,
+    totalSessions: 18,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    code: "INF 302",
+    name: "Bases de Données",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    code: "INF 303",
+    name: "Réseaux",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    code: "INF 304",
+    name: "Génie Logiciel",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    code: "LNG 201",
+    name: "Anglais technique",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 18,
+    totalSessions: 12,
+    types: ["TD"],
+  },
+  {
+    code: "HUM 202",
+    name: "Communication professionnelle",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 18,
+    totalSessions: 12,
+    types: ["TD"],
+  },
+];
+
+// 10 salles dont 1 en maintenance (référentiel simulé R13)
+export const INITIAL_R13_ROOMS = [
+  { code: "Amphi A", type: "Amphi", building: "Bloc A", capacity: 180, status: "available" },
+  { code: "Amphi B", type: "Amphi", building: "Bloc B", capacity: 160, status: "available" },
+  { code: "Salle A-05", type: "TD", building: "Bloc A", capacity: 40, status: "available" },
+  { code: "Salle A-12", type: "TD", building: "Bloc A", capacity: 40, status: "available" },
+  { code: "Salle B-04", type: "TD", building: "Bloc B", capacity: 35, status: "available" },
+  { code: "Salle B-06", type: "TD", building: "Bloc B", capacity: 35, status: "available" },
+  {
+    code: "Salle S-10",
+    type: "TD",
+    building: "Bloc S",
+    capacity: 35,
+    status: "maintenance",
+    note: "Maintenance électrique R13 en cours",
+  },
+  { code: "Salle C-03", type: "TD", building: "Bloc C", capacity: 30, status: "available" },
+  { code: "Labo C-05", type: "TP", building: "Bloc C", capacity: 25, status: "available" },
+  { code: "Labo C-07", type: "TP", building: "Bloc C", capacity: 25, status: "available" },
+];
+
+export const INITIAL_ACADEMIC_LEVELS = [
+  {
+    id: "lvl-l1",
+    name: "Licence 1",
+    groups: ["Groupe 1", "Groupe 2"],
+    modules: ["Algorithmique 1", "Analyse 1", "Architecture des ordinateurs"],
+  },
+  {
+    id: "lvl-l2",
+    name: "Licence 2",
+    groups: ["Groupe 1", "Groupe 2"],
+    modules: ["Structures de données", "Systèmes d'information", "Logique mathématique"],
+  },
+  {
+    id: "lvl-l3",
+    name: "Licence 3",
+    groups: ["Groupe 1", "Groupe 2", "Groupe 3"],
+    modules: [
+      "Algorithmique",
+      "Bases de Données",
+      "Réseaux",
+      "Génie Logiciel",
+      "Anglais technique",
+      "Communication professionnelle",
+    ],
+  },
+  {
+    id: "lvl-m1",
+    name: "Master 1",
+    groups: ["Groupe 1"],
+    modules: ["Compilation avancée", "Systèmes distribués", "Sécurité informatique"],
+  },
+  {
+    id: "lvl-m2",
+    name: "Master 2",
+    groups: ["Groupe 1"],
+    modules: ["Cloud Computing", "Projet de fin d'études"],
+  },
+];
+
+export const GROUP_ROSTERS = {
+  "Groupe 1": [
+    { id: "s1", name: "Sadaoui Mohamed Chafik", matricule: "202331045891" },
+    { id: "s2", name: "Benali Amine", matricule: "202331045901" },
+    { id: "s3", name: "Cherif Salima", matricule: "202331045912" },
+    { id: "s4", name: "Khelifi Mehdi", matricule: "202331045923" },
+    { id: "s5", name: "Mansouri Nadia", matricule: "202331045934" },
+    { id: "s6", name: "Zerrouki Lila", matricule: "202331045945" },
+  ],
+  "Groupe 2": [
+    { id: "s7", name: "Amrani Sofiane", matricule: "202331045892" },
+    { id: "s8", name: "Boudjema Yacine", matricule: "202331045967" },
+    { id: "s9", name: "Ouali Sarah", matricule: "202331045978" },
+    { id: "s10", name: "Lounis Amina", matricule: "202331045989" },
+    { id: "s11", name: "Ait Saadi Rachid", matricule: "202331045990" },
+    { id: "s12", name: "Haddad Yasmine", matricule: "202331045991" },
+  ],
+  "Groupe 3": [
+    { id: "s13", name: "Bouzid Karim", matricule: "202331046001" },
+    { id: "s14", name: "Merzouki Lina", matricule: "202331046002" },
+    { id: "s15", name: "Taleb Omar", matricule: "202331046003" },
+    { id: "s16", name: "Saadi Ines", matricule: "202331046004" },
+  ],
+};
+
+const ALL_STUDENTS = Object.entries(GROUP_ROSTERS).flatMap(
+  ([group, students]) =>
+    students.map((student) => ({
+      ...student,
+      group,
+      promo: "Licence 3",
+    })),
+);
+
+const INITIAL_SESSIONS = [
+  {
+    id: "ses-1",
+    day: "dimanche",
+    slot: "08:00",
+    module: "Algorithmique",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Amphi A",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-2",
+    day: "dimanche",
+    slot: "09:30",
+    module: "Algorithmique",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle B-04",
+    teacher: "Mme Salima Cherif",
+    status: "brouillon",
+  },
+  {
+    id: "ses-3",
+    day: "dimanche",
+    slot: "13:00",
+    module: "Bases de Données",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Amphi B",
+    teacher: "Pr. Nadia Mansouri",
+    status: "brouillon",
+  },
+  {
+    id: "ses-4",
+    day: "dimanche",
+    slot: "16:00",
+    module: "Génie Logiciel",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Labo C-07",
+    teacher: "Mme Lila Zerrouki",
+    status: "brouillon",
+  },
+  {
+    id: "ses-5",
+    day: "lundi",
+    slot: "08:00",
+    module: "Réseaux",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Amphi A",
+    teacher: "Pr. Yacine Boudjema",
+    status: "brouillon",
+  },
+  {
+    id: "ses-6",
+    day: "lundi",
+    slot: "09:30",
+    module: "Réseaux",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Labo C-05",
+    teacher: "M. Sofiane Amrani",
+    status: "brouillon",
+  },
+  {
+    id: "ses-7",
+    day: "lundi",
+    slot: "13:00",
+    module: "Bases de Données",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    room: "Amphi B",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-8",
+    day: "lundi",
+    slot: "14:30",
+    module: "Réseaux",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    room: "Labo C-07",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-9",
+    day: "mardi",
+    slot: "08:00",
+    module: "Bases de Données",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle B-06",
+    teacher: "M. Mehdi Khelifi",
+    status: "brouillon",
+  },
+  {
+    id: "ses-10",
+    day: "mardi",
+    slot: "11:00",
+    module: "Génie Logiciel",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Amphi B",
+    teacher: "Mme Lila Zerrouki",
+    status: "brouillon",
+  },
+  {
+    id: "ses-11",
+    day: "mardi",
+    slot: "14:30",
+    module: "Anglais technique",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle C-03",
+    teacher: "Mme Sarah Ouali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-12",
+    day: "mercredi",
+    slot: "08:00",
+    module: "Réseaux",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle B-04",
+    teacher: "Pr. Yacine Boudjema",
+    status: "brouillon",
+  },
+  {
+    id: "ses-13",
+    day: "mercredi",
+    slot: "11:00",
+    module: "Réseaux",
+    type: "CM",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    room: "Amphi A",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-14",
+    day: "mercredi",
+    slot: "14:30",
+    module: "Algorithmique",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Labo C-05",
+    teacher: "Mme Salima Cherif",
+    status: "brouillon",
+  },
+  {
+    id: "ses-15",
+    day: "jeudi",
+    slot: "08:00",
+    module: "Génie Logiciel",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Labo C-07",
+    teacher: "Mme Lila Zerrouki",
+    status: "brouillon",
+  },
+  {
+    id: "ses-16",
+    day: "jeudi",
+    slot: "09:30",
+    module: "Algorithmique",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    room: "Salle B-04",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-17",
+    day: "jeudi",
+    slot: "13:00",
+    module: "Communication professionnelle",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle A-05",
+    teacher: "Mme Sarah Ouali",
+    status: "brouillon",
+  },
+  {
+    id: "ses-18",
+    day: "jeudi",
+    slot: "16:00",
+    module: "Réseaux",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    room: "Salle B-04",
+    teacher: "Dr. Amine Benali",
+    status: "brouillon",
+  },
+];
+
+const INITIAL_ABSENCE_RECORDS = [
+  {
+    id: "abs-1",
+    studentMatricule: "202331045891",
+    studentName: "Sadaoui Mohamed Chafik",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Algorithmique",
+    sessionId: "ses-1",
+    date: "01 déc. 2026",
+    slot: "08:00 – 09:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-2",
+    studentMatricule: "202331045891",
+    studentName: "Sadaoui Mohamed Chafik",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Réseaux",
+    sessionId: "ses-5",
+    date: "29 nov. 2026",
+    slot: "08:00 – 09:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-3",
+    studentMatricule: "202331045891",
+    studentName: "Sadaoui Mohamed Chafik",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Réseaux",
+    sessionId: "ses-12",
+    date: "25 nov. 2026",
+    slot: "08:00 – 09:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-4",
+    studentMatricule: "202331045891",
+    studentName: "Sadaoui Mohamed Chafik",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Génie Logiciel",
+    sessionId: "ses-4",
+    date: "24 nov. 2026",
+    slot: "16:00 – 17:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-5",
+    studentMatricule: "202331045891",
+    studentName: "Sadaoui Mohamed Chafik",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Génie Logiciel",
+    sessionId: "ses-10",
+    date: "20 nov. 2026",
+    slot: "11:00 – 12:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-6",
+    studentMatricule: "202331045901",
+    studentName: "Benali Amine",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Algorithmique",
+    sessionId: "ses-1",
+    date: "01 déc. 2026",
+    slot: "08:00 – 09:30",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-7",
+    studentMatricule: "202331045901",
+    studentName: "Benali Amine",
+    group: "Groupe 1",
+    promo: "Licence 3",
+    module: "Algorithmique",
+    sessionId: "ses-2",
+    date: "27 nov. 2026",
+    slot: "09:30 – 11:00",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+  {
+    id: "abs-8",
+    studentMatricule: "202331045892",
+    studentName: "Amrani Sofiane",
+    group: "Groupe 2",
+    promo: "Licence 3",
+    module: "Réseaux",
+    sessionId: "ses-8",
+    date: "30 nov. 2026",
+    slot: "14:30 – 16:00",
+    status: "non_justifiee",
+    justificatif: null,
+  },
+];
+
+const INITIAL_ANNOUNCEMENTS = [
+  {
+    id: "ann-1",
+    category: "Changement de salle",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    message:
+      "Le TD d'algorithmique de jeudi est déplacé en salle B-04. Merci de prévenir votre groupe.",
+    author: "Dr. Amine Benali",
+    createdAt: "03 déc. 2026",
+  },
+];
+
+const INITIAL_RESOURCES = [
+  {
+    id: "res-1",
+    title: "Cours 1 — Complexité algorithmique",
+    module: "Algorithmique",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    type: "PDF",
+    size: "1,8 Mo",
+    fileName: "algo-cours1.pdf",
+    author: "Dr. Amine Benali",
+    version: 2,
+    createdAt: "03 déc. 2026",
+    history: [
+      { version: 1, date: "01 déc. 2026" },
+      { version: 2, date: "03 déc. 2026" },
+    ],
+  },
+  {
+    id: "res-2",
+    title: "TD 3 — Requêtes SQL avancées",
+    module: "Bases de Données",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    group: "Tous les groupes",
+    type: "TD",
+    size: "640 Ko",
+    fileName: "bd-td3.pdf",
+    author: "Dr. Amine Benali",
+    version: 1,
+    createdAt: "01 déc. 2026",
+    history: [{ version: 1, date: "01 déc. 2026" }],
+  },
+  {
+    id: "res-3",
+    title: "TP 2 — Routage OSPF (Réservé Groupe 2)",
+    module: "Réseaux",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    type: "PDF",
+    size: "920 Ko",
+    fileName: "reseaux-tp2-g2.pdf",
+    author: "Dr. Amine Benali",
+    version: 1,
+    createdAt: "02 déc. 2026",
+    history: [{ version: 1, date: "02 déc. 2026" }],
+  },
+];
+
+const INITIAL_MAKEUP_REQUESTS = [
+  {
+    id: "rat-1",
+    module: "Algorithmique",
+    type: "TD",
+    promo: "Licence 3",
+    group: "Groupe 1",
+    teacher: "Dr. Amine Benali",
+    room: null,
+    assignedRoom: null,
+    day: "mardi",
+    date: "2026-12-08",
+    slot: "13:00",
+    slotLabel: "13:00 – 14:30",
+    reason: "Séance manquée pour cause de participation à un jury de projet.",
+    status: "pending",
+    decisionNote: "",
+    reviewedAt: null,
+    createdAt: "01 déc. 2026",
+  },
+  {
+    id: "rat-2",
+    module: "Réseaux",
+    type: "TP",
+    promo: "Licence 3",
+    group: "Groupe 2",
+    teacher: "Dr. Amine Benali",
+    room: "Labo C-07",
+    assignedRoom: "Labo C-07",
+    day: "mercredi",
+    date: "2026-12-09",
+    slot: "14:30",
+    slotLabel: "14:30 – 16:00",
+    reason: "Report de la séance suite à une indisponibilité du laboratoire.",
+    status: "approved",
+    decisionNote: "Salle Labo C-07 attribuée et créneau confirmé par N1.",
+    reviewedAt: "29 nov. 2026 · 10:30",
+    createdAt: "28 nov. 2026",
+  },
+];
+
+const INITIAL_SUGGESTED_EDTS = [];
+
+const INITIAL_NOTIFICATIONS = [
+  {
+    id: "notif-1",
+    targetRoles: ["A1", "A2", "N1"],
+    title: "Contrôle R13 actif",
+    message: "La salle Salle S-10 est actuellement marquée en maintenance dans R13.",
+    createdAt: "03 déc. 2026 · 08:15",
+    readBy: [],
+  },
+  {
+    id: "notif-2",
+    targetRoles: ["N1"],
+    title: "Demande de rattrapage",
+    message: "Dr. Amine Benali a soumis une demande de rattrapage en Algorithmique (Groupe 1).",
+    createdAt: "01 déc. 2026 · 14:20",
+    readBy: [],
+  },
+];
+
+const INITIAL_W1_TIMELINE = [
+  {
+    id: "w1-1",
+    label: "Brouillon",
+    step: "Saisie des séances par le département (N1)",
+    status: "done",
+    timestamp: "02 déc. 2026 · 09:00",
+  },
+  {
+    id: "w1-2",
+    label: "Validé",
+    step: "Vérification automatique conflits & disponibilité R13",
+    status: "current",
+    timestamp: "En cours",
+  },
+  {
+    id: "w1-3",
+    label: "Publié",
+    step: "Publication officielle et verrouillage de l'EDT",
+    status: "pending",
+    timestamp: "En attente",
+  },
+];
+
+const INITIAL_EXCLUSIONS = [
+  {
+    id: "exc-1",
+    studentMatricule: "202331045990",
+    studentName: "Ait Saadi Rachid",
+    group: "Groupe 2",
+    module: "Réseaux",
+    absenceCount: 3,
+    absenceRate: 20,
+    reason: "Seuil d'assiduité dépassé (3 absences non justifiées).",
+    status: "confirmed",
+    proposedAt: "30 nov. 2026 · 10:12",
+    decidedAt: "02 déc. 2026 · 15:40",
+    decisionNote: "Décision validée par la commission de faculté.",
+    verificationCode: "PV-R2Q7K9M1",
+    progresSynced: true,
+  },
+];
+
+const AppDataContext = createContext(null);
+
+let sequence = 0;
+
+function nextId(prefix) {
+  sequence += 1;
+  return `${prefix}-${Date.now()}-${sequence}`;
+}
+
+export function shortDate() {
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date());
+}
+
+export function nowTimestamp() {
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date());
+}
+
+export function createQrToken() {
+  return Math.random().toString(36).slice(2, 10).toUpperCase();
+}
+
+export function slotRangeLabel(slotId) {
+  const slot = TIME_SLOTS.find((item) => item.id === slotId);
+  return slot ? `${slot.start} – ${slot.end}` : slotId;
+}
+
+export function dayLabel(dayId) {
+  return DAYS.find((item) => item.id === dayId)?.label ?? dayId;
+}
+
+export function canAccessResource(resource, user) {
+  if (!user || user.role !== "A1") return true;
+  const promoMatch =
+    resource.promo === user.promo || resource.promo === "Toutes les promos";
+  const groupMatch =
+    resource.group === user.group || resource.group === "Tous les groupes";
+  return promoMatch && groupMatch;
+}
+
+export function AppDataProvider({ children }) {
+  const [sessions, setSessions] = useState(INITIAL_SESSIONS);
+  const [rooms, setRooms] = useState(INITIAL_R13_ROOMS);
+  const [academicLevels, setAcademicLevels] = useState(INITIAL_ACADEMIC_LEVELS);
+  const [edtStatus, setEdtStatus] = useState("brouillon");
+  const [edtLevelStatus, setEdtLevelStatus] = useState(() =>
+    Object.fromEntries(
+      INITIAL_ACADEMIC_LEVELS.map((lvl) => [lvl.id, "brouillon"]),
+    ),
+  );
+  const [w1Timeline, setW1Timeline] = useState(INITIAL_W1_TIMELINE);
+  const [absenceRecords, setAbsenceRecords] = useState(INITIAL_ABSENCE_RECORDS);
+  const [absenceThreshold, setAbsenceThreshold] = useState(3);
+  const [exclusions, setExclusions] = useState(INITIAL_EXCLUSIONS);
+  const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
+  const [resources, setResources] = useState(INITIAL_RESOURCES);
+  const [makeupRequests, setMakeupRequests] = useState(INITIAL_MAKEUP_REQUESTS);
+  const [suggestedEdts, setSuggestedEdts] = useState(INITIAL_SUGGESTED_EDTS);
+  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [qrSessions, setQrSessions] = useState({});
+  const [liveAttendance, setLiveAttendance] = useState({});
+  const [closedSessions, setClosedSessions] = useState({});
+
+  useEffect(() => {
+    let active = true;
+
+    async function refreshNotifications() {
+      if (!getToken() || getToken() === "offline-demo") return;
+      try {
+        const data = await api.notifications.list();
+        if (active && Array.isArray(data)) setNotifications(data);
+      } catch {
+        /* API indisponible : on conserve les notifications locales */
+      }
+    }
+
+    refreshNotifications();
+    const timer = window.setInterval(refreshNotifications, 30000);
+    const onAuth = () => {
+      if (!getToken()) setNotifications(INITIAL_NOTIFICATIONS);
+      else refreshNotifications();
+    };
+    window.addEventListener("pui:auth", onAuth);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("pui:auth", onAuth);
+    };
+  }, []);
+
+  function pushNotification({ targetRoles, targetMatricule, title, message }) {
+    const item = {
+      id: nextId("notif"),
+      targetRoles,
+      targetMatricule: targetMatricule ?? null,
+      title,
+      message,
+      createdAt: nowTimestamp(),
+      readBy: [],
+    };
+    setNotifications((current) => [item, ...current]);
+  }
+
+  function markNotificationsRead(role) {
+    setNotifications((current) =>
+      current.map((notif) =>
+        notif.readBy.includes(role)
+          ? notif
+          : { ...notif, readBy: [...notif.readBy, role] },
+      ),
+    );
+    sync(() => api.notifications.readAll());
+  }
+
+  function toggleRoomStatus(roomCode) {
+    setRooms((current) =>
+      current.map((room) => {
+        if (room.code !== roomCode) return room;
+        const nextStatus =
+          room.status === "maintenance" ? "available" : "maintenance";
+        return {
+          ...room,
+          status: nextStatus,
+          note:
+            nextStatus === "maintenance"
+              ? "Maintenance R13 activée"
+              : undefined,
+        };
+      }),
+    );
+    const currentRoom = rooms.find((room) => room.code === roomCode);
+    const nextStatus =
+      currentRoom?.status === "maintenance" ? "available" : "maintenance";
+    sync(() => api.rooms.toggle(roomCode, nextStatus));
+  }
+
+  function addGroupToLevel(levelId, groupName) {
+    const clean = groupName.trim();
+    if (!clean) return { ok: false, error: "Nom du groupe requis." };
+
+    setAcademicLevels((current) =>
+      current.map((lvl) =>
+        lvl.id === levelId && !lvl.groups.includes(clean)
+          ? { ...lvl, groups: [...lvl.groups, clean] }
+          : lvl,
+      ),
+    );
+    sync(() => api.levels.addGroup(levelId, clean));
+    return { ok: true };
+  }
+
+  function addAcademicLevel(levelName, initialGroup) {
+    const cleanLevel = levelName.trim();
+    const cleanGroup = initialGroup.trim() || "Groupe 1";
+    if (!cleanLevel) return { ok: false, error: "Nom du niveau requis." };
+    if (academicLevels.some((lvl) => lvl.name.toLowerCase() === cleanLevel.toLowerCase())) {
+      return { ok: false, error: "Ce niveau existe déjà." };
+    }
+    const newLevelId = nextId("lvl");
+    setAcademicLevels((current) => [
+      ...current,
+      {
+        id: newLevelId,
+        name: cleanLevel,
+        groups: [cleanGroup],
+        modules: ["Tronc commun"],
+      },
+    ]);
+    sync(() =>
+      api.levels.create({ name: cleanLevel, group: cleanGroup }).then((created) => {
+        if (!created?.id) return created;
+        setAcademicLevels((current) =>
+          current.map((lvl) =>
+            lvl.id === newLevelId ? { ...lvl, id: created.id } : lvl,
+          ),
+        );
+        return created;
+      }),
+    );
+    return { ok: true };
+  }
+
+  function validateSessionDraft(candidate, existingList = sessions) {
+    const roomInfo = rooms.find((room) => room.code === candidate.room);
+    if (!roomInfo) {
+      return { ok: false, error: "Salle introuvable dans le référentiel R13." };
+    }
+    if (roomInfo.status === "maintenance") {
+      return {
+        ok: false,
+        error: `Refus R13 : ${roomInfo.code} est marquée « Maintenance » (${roomInfo.note ?? "indisponible"}).`,
+      };
+    }
+
+    const sameSlot = existingList.filter(
+      (item) => item.day === candidate.day && item.slot === candidate.slot,
+    );
+
+    const teacherConflict = sameSlot.find(
+      (item) => item.teacher === candidate.teacher,
+    );
+    if (teacherConflict) {
+      return {
+        ok: false,
+        error: `Conflit enseignant (E-02) : ${candidate.teacher} enseigne déjà (${teacherConflict.module} · ${teacherConflict.group}) le ${dayLabel(candidate.day)} à ${slotRangeLabel(candidate.slot)}.`,
+      };
+    }
+
+    const roomConflict = sameSlot.find((item) => item.room === candidate.room);
+    if (roomConflict) {
+      return {
+        ok: false,
+        error: `Conflit salle (E-02) : ${candidate.room} est déjà occupée par ${roomConflict.module} (${roomConflict.group}) sur ce créneau.`,
+      };
+    }
+
+    const groupConflict = sameSlot.find(
+      (item) => item.group === candidate.group,
+    );
+    if (groupConflict) {
+      return {
+        ok: false,
+        error: `Conflit groupe (E-02) : ${candidate.group} a déjà ${groupConflict.module} (${groupConflict.room}) sur ce créneau.`,
+      };
+    }
+
+    return { ok: true };
+  }
+
+  function validateLevelSessions(levelName, drafts) {
+    const otherSessions = sessions.filter((item) => item.promo !== levelName);
+    const allCandidates = [...otherSessions, ...drafts];
+
+    for (const candidate of drafts) {
+      const roomInfo = rooms.find((room) => room.code === candidate.room);
+      if (!roomInfo) {
+        return {
+          ok: false,
+          error: `Salle introuvable dans le référentiel R13 (${candidate.module}).`,
+        };
+      }
+      if (roomInfo.status === "maintenance") {
+        return {
+          ok: false,
+          error: `Refus R13 : ${roomInfo.code} est marquée « Maintenance » (${roomInfo.note ?? "indisponible"}).`,
+        };
+      }
+
+      const sameSlot = allCandidates.filter(
+        (item) =>
+          item.id !== candidate.id &&
+          item.day === candidate.day &&
+          item.slot === candidate.slot,
+      );
+
+      const teacherConflict = sameSlot.find(
+        (item) => item.teacher === candidate.teacher,
+      );
+      if (teacherConflict) {
+        return {
+          ok: false,
+          error: `Conflit enseignant (E-02) : ${candidate.teacher} enseigne déjà (${teacherConflict.module} · ${teacherConflict.group}) le ${dayLabel(candidate.day)} à ${slotRangeLabel(candidate.slot)}.`,
+        };
+      }
+
+      const roomConflict = sameSlot.find((item) => item.room === candidate.room);
+      if (roomConflict) {
+        return {
+          ok: false,
+          error: `Conflit salle (E-02) : ${candidate.room} est déjà occupée par ${roomConflict.module} (${roomConflict.group}) sur ce créneau.`,
+        };
+      }
+
+      const groupConflict = sameSlot.find(
+        (item) =>
+          item.promo === levelName && item.group === candidate.group,
+      );
+      if (groupConflict) {
+        return {
+          ok: false,
+          error: `Conflit groupe (E-02) : ${candidate.group} a déjà ${groupConflict.module} (${groupConflict.room}) sur ce créneau.`,
+        };
+      }
+    }
+
+    return { ok: true };
+  }
+
+  function saveLevelSessions(levelId, levelName, drafts) {
+    const level = academicLevels.find((item) => item.id === levelId);
+    if (!level) {
+      return { ok: false, error: "Niveau introuvable." };
+    }
+    if ((edtLevelStatus[levelId] ?? "brouillon") === "publie") {
+      return {
+        ok: false,
+        error:
+          "EDT publié et verrouillé (E-06). Toute modification doit passer par une demande de rattrapage.",
+      };
+    }
+
+    const normalized = drafts.map((item) => ({
+      ...item,
+      promo: levelName,
+      status: "brouillon",
+    }));
+    const check = validateLevelSessions(levelName, normalized);
+    if (!check.ok) return check;
+
+    setSessions((current) => [
+      ...current.filter((item) => item.promo !== levelName),
+      ...normalized,
+    ]);
+    sync(() =>
+      api.sessions.saveLevel({
+        levelId,
+        levelName,
+        sessions: normalized,
+      }),
+    );
+    return { ok: true };
+  }
+
+  function publishLevelEdt(levelId, levelName) {
+    if ((edtLevelStatus[levelId] ?? "brouillon") === "publie") {
+      return { ok: false, error: "Cet EDT est déjà publié et verrouillé." };
+    }
+
+    const ts = nowTimestamp();
+    setEdtLevelStatus((current) => ({ ...current, [levelId]: "publie" }));
+    setEdtStatus("publie");
+    setSessions((current) =>
+      current.map((item) =>
+        item.promo === levelName ? { ...item, status: "publiee" } : item,
+      ),
+    );
+    setW1Timeline((current) =>
+      current.map((step) => ({ ...step, status: "done", timestamp: ts })),
+    );
+
+    pushNotification({
+      targetRoles: ["A1", "A2"],
+      title: `Emploi du temps publié — ${levelName}`,
+      message: `L'emploi du temps du niveau ${levelName} a été validé, verrouillé et publié par le département (N1).`,
+    });
+    sync(() => api.sessions.publish({ levelId, levelName }));
+
+    return { ok: true };
+  }
+
+  function createSession(input) {
+    if (edtStatus === "publie") {
+      return {
+        ok: false,
+        error:
+          "EDT verrouillé après publication (E-06). Toute modification doit passer par une demande de rattrapage.",
+      };
+    }
+
+    const check = validateSessionDraft(input);
+    if (!check.ok) return check;
+
+    const newSession = {
+      id: nextId("ses"),
+      ...input,
+      status: "brouillon",
+    };
+
+    setSessions((current) => [...current, newSession]);
+    setW1Timeline((current) =>
+      current.map((step) =>
+        step.id === "w1-1"
+          ? { ...step, timestamp: nowTimestamp(), status: "done" }
+          : step.id === "w1-2"
+            ? { ...step, timestamp: nowTimestamp(), status: "current" }
+            : step,
+      ),
+    );
+    sync(() => api.sessions.create(newSession));
+    return { ok: true, session: newSession };
+  }
+
+  function publishEdt() {
+    if (edtStatus === "publie") return;
+
+    const ts = nowTimestamp();
+    setEdtStatus("publie");
+    setSessions((current) =>
+      current.map((item) =>
+        item.status === "brouillon" ? { ...item, status: "publiee" } : item,
+      ),
+    );
+    setW1Timeline([
+      {
+        id: "w1-1",
+        label: "Brouillon",
+        step: "Saisie des séances par le département (N1)",
+        status: "done",
+        timestamp: ts,
+      },
+      {
+        id: "w1-2",
+        label: "Validé",
+        step: "Vérification automatique conflits & disponibilité R13",
+        status: "done",
+        timestamp: ts,
+      },
+      {
+        id: "w1-3",
+        label: "Publié",
+        step: "Publication officielle et verrouillage de l'EDT",
+        status: "done",
+        timestamp: ts,
+      },
+    ]);
+
+    pushNotification({
+      targetRoles: ["A1", "A2"],
+      title: "Emploi du temps publié",
+      message:
+        "L'emploi du temps officiel du semestre 1 a été validé et verrouillé par le département (N1).",
+    });
+  }
+
+  function ensureQrSession(session) {
+    const existing = qrSessions[session.id];
+    const now = Date.now();
+    if (existing && existing.expiresAt > now) {
+      return existing;
+    }
+    const created = {
+      sessionId: session.id,
+      token: createQrToken(),
+      expiresAt: now + 60000,
+    };
+    setQrSessions((current) => ({ ...current, [session.id]: created }));
+    sync(() =>
+      api.attendance.issueQr(session.id).then((data) => {
+        setQrSessions((current) => ({
+          ...current,
+          [session.id]: {
+            sessionId: session.id,
+            token: data.token,
+            expiresAt: data.expiresAt,
+          },
+        }));
+        return data;
+      }),
+    );
+    return created;
+  }
+
+  function rotateQrSession(sessionId) {
+    const updated = {
+      sessionId,
+      token: createQrToken(),
+      expiresAt: Date.now() + 60000,
+    };
+    setQrSessions((current) => ({ ...current, [sessionId]: updated }));
+    sync(() =>
+      api.attendance.issueQr(sessionId).then((data) => {
+        setQrSessions((current) => ({
+          ...current,
+          [sessionId]: {
+            sessionId,
+            token: data.token,
+            expiresAt: data.expiresAt,
+          },
+        }));
+        return data;
+      }),
+    );
+    return updated;
+  }
+
+  function markStudentAttendance(sessionId, studentId, status) {
+    if (closedSessions[sessionId] !== undefined) return;
+    setLiveAttendance((current) => ({
+      ...current,
+      [sessionId]: {
+        ...(current[sessionId] ?? {}),
+        [studentId]: status,
+      },
+    }));
+  }
+
+  function scanQrAsStudent({ code, student }) {
+    const raw = code.trim().toUpperCase();
+    if (!raw) {
+      return { ok: false, error: "Veuillez saisir ou scanner un code QR." };
+    }
+
+    const parts = raw.includes("|") ? raw.split("|") : null;
+    const token = parts ? parts[parts.length - 1] : raw.split("-").pop();
+    const matchedQr = Object.values(qrSessions).find(
+      (entry) =>
+        entry.token === token ||
+        `${entry.sessionId.toUpperCase()}-${entry.token}` === raw,
+    );
+
+    if (!matchedQr) {
+      return {
+        ok: false,
+        error: "Code QR invalide ou expiré. Demandez le code actif à l'enseignant.",
+      };
+    }
+
+    if (Date.now() > matchedQr.expiresAt) {
+      return {
+        ok: false,
+        error: "Code QR expiré (validité 60 s dépassée). Scannez le nouveau code.",
+      };
+    }
+
+    const session = sessions.find((item) => item.id === matchedQr.sessionId);
+    if (!session) {
+      return { ok: false, error: "Séance introuvable." };
+    }
+
+    if (closedSessions[session.id] !== undefined) {
+      return {
+        ok: false,
+        error: "L'appel pour cette séance est déjà clôturé.",
+      };
+    }
+
+    if (session.group !== student.group) {
+      return {
+        ok: false,
+        error: `Scan refusé (P-02) : cette séance est réservée au ${session.group} (vous appartenez au ${student.group}).`,
+      };
+    }
+
+    const roster = GROUP_ROSTERS[session.group] ?? [];
+    const rosterEntry = roster.find(
+      (item) => item.matricule === student.matricule,
+    );
+    if (!rosterEntry) {
+      return {
+        ok: false,
+        error: "Étudiant non inscrit dans la liste de ce groupe.",
+      };
+    }
+
+    markStudentAttendance(session.id, rosterEntry.id, "present");
+    sync(() => api.attendance.scan(code));
+    return {
+      ok: true,
+      session,
+      message: `Présence enregistrée par QR Code pour ${session.module} (${session.type} · ${session.group}).`,
+    };
+  }
+
+  function triggerThresholdAlerts(recordsSnapshot, thresholdValue = absenceThreshold) {
+    const counts = new Map();
+    recordsSnapshot.forEach((record) => {
+      if (record.status === "justifiee") return;
+      const key = `${record.studentMatricule}::${record.module}`;
+      counts.set(key, {
+        count: (counts.get(key)?.count ?? 0) + 1,
+        record,
+      });
+    });
+
+    counts.forEach(({ count, record }) => {
+      if (count >= thresholdValue) {
+        const alreadyProposed = exclusions.some(
+          (item) =>
+            item.studentMatricule === record.studentMatricule &&
+            item.module === record.module,
+        );
+        if (!alreadyProposed) {
+          pushNotification({
+            targetRoles: ["A1", "N1"],
+            targetMatricule: record.studentMatricule,
+            title: `Seuil d'absence franchi (${record.module})`,
+            message: `${record.studentName} a atteint ${count}/${thresholdValue} absences non justifiées en ${record.module}.`,
+          });
+        }
+      }
+    });
+  }
+
+  function finalizeSessionAttendance(session) {
+    if (closedSessions[session.id] !== undefined) return { absents: 0 };
+
+    const roster = GROUP_ROSTERS[session.group] ?? [];
+    const currentMap = liveAttendance[session.id] ?? {};
+    const finalized = {};
+
+    roster.forEach((student) => {
+      finalized[student.id] =
+        currentMap[student.id] === "present" ? "present" : "absent";
+    });
+
+    setLiveAttendance((current) => ({
+      ...current,
+      [session.id]: finalized,
+    }));
+
+    const absentStudents = roster.filter(
+      (student) => finalized[student.id] === "absent",
+    );
+
+    const newRecords = absentStudents.map((student) => ({
+      id: nextId("abs"),
+      studentMatricule: student.matricule,
+      studentName: student.name,
+      group: session.group,
+      promo: session.promo,
+      module: session.module,
+      sessionId: session.id,
+      date: shortDate(),
+      slot: slotRangeLabel(session.slot),
+      status: "non_justifiee",
+      justificatif: null,
+    }));
+
+    if (newRecords.length > 0) {
+      setAbsenceRecords((current) => {
+        const updated = [...newRecords, ...current];
+        triggerThresholdAlerts(updated);
+        return updated;
+      });
+    }
+
+    setClosedSessions((current) => ({
+      ...current,
+      [session.id]: absentStudents.length,
+    }));
+
+    const backendRecords = {};
+    roster.forEach((student) => {
+      backendRecords[student.matricule] = finalized[student.id];
+    });
+    sync(() =>
+      api.attendance.close(session.id, backendRecords).then((data) => {
+        if (Array.isArray(data?.absences)) {
+          setAbsenceRecords((current) =>
+            current.map((record) => {
+              if (record.sessionId !== session.id) return record;
+              const match = data.absences.find(
+                (item) =>
+                  item.sessionId === session.id &&
+                  item.studentMatricule === record.studentMatricule,
+              );
+              return match
+                ? { ...record, id: match.id, date: match.date ?? record.date }
+                : record;
+            }),
+          );
+        }
+        return data;
+      }),
+    );
+
+    return { absents: absentStudents.length };
+  }
+
+  function submitJustificatif({ absenceId, fileName, fileType, note, file }) {
+    const ts = nowTimestamp();
+    setAbsenceRecords((current) =>
+      current.map((record) =>
+        record.id === absenceId
+          ? {
+              ...record,
+              status: "en_attente",
+              justificatif: {
+                fileName,
+                fileType,
+                submittedAt: ts,
+                note: note.trim(),
+                reviewedAt: null,
+                reviewer: null,
+                reviewReason: "",
+              },
+            }
+          : record,
+      ),
+    );
+
+    const target = absenceRecords.find((item) => item.id === absenceId);
+    pushNotification({
+      targetRoles: ["N1"],
+      title: "Nouveau justificatif déposé",
+      message: `${target?.studentName ?? "Un étudiant"} a déposé un justificatif pour ${target?.module ?? "une séance"} (${fileName}).`,
+    });
+    if (file) {
+      sync(() => api.justificatifs.submit(absenceId, file, note));
+    }
+    return ts;
+  }
+
+  function reviewJustificatif({ absenceId, decision, reason, reviewer }) {
+    const ts = nowTimestamp();
+    const target = absenceRecords.find((item) => item.id === absenceId);
+
+    setAbsenceRecords((current) =>
+      current.map((record) =>
+        record.id === absenceId
+          ? {
+              ...record,
+              status: decision === "accept" ? "justifiee" : "refusee",
+              justificatif: {
+                ...(record.justificatif ?? {}),
+                reviewedAt: ts,
+                reviewer: reviewer ?? "Chef de département (N1)",
+                reviewReason: reason.trim(),
+              },
+            }
+          : record,
+      ),
+    );
+
+    if (target) {
+      pushNotification({
+        targetRoles: ["A1"],
+        targetMatricule: target.studentMatricule,
+        title:
+          decision === "accept"
+            ? `Justificatif accepté (${target.module})`
+            : `Justificatif refusé (${target.module})`,
+        message:
+          decision === "accept"
+            ? `Votre absence du ${target.date} en ${target.module} est désormais justifiée. Taux recalculé.`
+            : `Votre justificatif du ${target.date} en ${target.module} a été refusé : ${reason.trim()}`,
+      });
+    }
+    sync(() => api.justificatifs.review(absenceId, decision, reason));
+  }
+
+  function proposeExclusion({
+    studentMatricule,
+    studentName,
+    group,
+    module,
+    absenceCount,
+    reason,
+  }) {
+    const ts = nowTimestamp();
+    const modMeta = MODULES.find((item) => item.name === module);
+    const absenceRate = modMeta
+      ? Math.min(100, Math.round((absenceCount / modMeta.totalSessions) * 100))
+      : 0;
+    const item = {
+      id: nextId("exc"),
+      studentMatricule,
+      studentName,
+      group,
+      module,
+      absenceCount,
+      absenceRate,
+      reason: reason.trim(),
+      status: "proposed_n2",
+      proposedAt: ts,
+      decidedAt: null,
+      decisionNote: "",
+      verificationCode: `PV-${createQrToken()}`,
+      progresSynced: false,
+    };
+
+    setExclusions((current) => [item, ...current]);
+    pushNotification({
+      targetRoles: ["N2"],
+      title: "Proposition d'exclusion (W3)",
+      message: `N1 propose l'exclusion de ${studentName} en ${module} (${absenceCount} absences).`,
+    });
+    sync(() =>
+      api.exclusions
+        .propose({
+          studentMatricule,
+          studentName,
+          group,
+          module,
+          absenceCount,
+          reason,
+          verificationCode: item.verificationCode,
+        })
+        .then((created) => {
+          if (!created?.id) return created;
+          setExclusions((current) =>
+            current.map((entry) =>
+              entry.id === item.id
+                ? {
+                    ...entry,
+                    id: created.id,
+                    proposedAt: created.proposedAt ?? entry.proposedAt,
+                    verificationCode:
+                      created.verificationCode ?? entry.verificationCode,
+                  }
+                : entry,
+            ),
+          );
+          return created;
+        }),
+    );
+    return item;
+  }
+
+  function decideExclusion({ exclusionId, decision, note }) {
+    const ts = nowTimestamp();
+    const target = exclusions.find((item) => item.id === exclusionId);
+
+    setExclusions((current) =>
+      current.map((item) =>
+        item.id === exclusionId
+          ? {
+              ...item,
+              status: decision === "confirm" ? "confirmed" : "rejected",
+              decidedAt: ts,
+              decisionNote: note.trim(),
+              progresSynced: decision === "confirm",
+            }
+          : item,
+      ),
+    );
+
+    if (target) {
+      pushNotification({
+        targetRoles: ["A1", "N1"],
+        targetMatricule: target.studentMatricule,
+        title:
+          decision === "confirm"
+            ? `Décision officielle : Exclusion (${target.module})`
+            : `Proposition d'exclusion rejetée (${target.module})`,
+        message:
+          decision === "confirm"
+            ? `Le Doyen (N2) a confirmé l'exclusion de ${target.studentName} en ${target.module}. Décision transmise à PROGRES.`
+            : `Le Doyen (N2) a rejeté la proposition d'exclusion pour ${target.studentName} en ${target.module}.`,
+      });
+    }
+    sync(() =>
+      api.exclusions.decide(
+        exclusionId,
+        decision,
+        note,
+        target?.verificationCode,
+      ),
+    );
+  }
+
+  function publishAnnouncement({ category, message, promo, group, author }) {
+    const announcement = {
+      id: nextId("ann"),
+      category,
+      message,
+      promo,
+      group,
+      author: author ?? "Dr. Amine Benali",
+      createdAt: shortDate(),
+    };
+
+    setAnnouncements((current) => [announcement, ...current]);
+    pushNotification({
+      targetRoles: ["A1"],
+      title: `Annonce : ${category}`,
+      message: `${author ?? "Enseignant"} (${promo} · ${group}) : ${message}`,
+    });
+    sync(() =>
+      api.announcements.publish({ category, message, promo, group }),
+    );
+    return announcement;
+  }
+
+  function publishResource({
+    title,
+    module,
+    specialty,
+    promo,
+    group,
+    type,
+    size,
+    fileName,
+    author,
+    file,
+  }) {
+    const createdAt = shortDate();
+    const modMeta = MODULES.find((item) => item.name === module);
+    const resource = {
+      id: nextId("res"),
+      title,
+      module,
+      specialty: specialty ?? modMeta?.specialty ?? "Informatique",
+      promo,
+      group,
+      type,
+      size,
+      fileName,
+      author: author ?? "Dr. Amine Benali",
+      version: 1,
+      createdAt,
+      history: [{ version: 1, date: createdAt }],
+    };
+
+    setResources((current) => [resource, ...current]);
+    sync(() =>
+      api.resources
+        .publish({
+          title,
+          module,
+          specialty: specialty ?? modMeta?.specialty ?? "Informatique",
+          promo,
+          group,
+          type,
+          size,
+          fileName,
+          author: author ?? "Dr. Amine Benali",
+          file,
+        })
+        .then((created) => {
+          if (!created?.id) return created;
+          setResources((current) =>
+            current.map((entry) =>
+              entry.id === resource.id
+                ? { ...entry, id: created.id, backendFileName: created.fileName }
+                : entry,
+            ),
+          );
+          return created;
+        }),
+    );
+    return resource;
+  }
+
+  function addResourceVersion(id) {
+    setResources((current) =>
+      current.map((resource) => {
+        if (resource.id !== id) return resource;
+
+        const version = resource.version + 1;
+        const date = shortDate();
+
+        return {
+          ...resource,
+          version,
+          createdAt: date,
+          history: [...resource.history, { version, date }],
+        };
+      }),
+    );
+    sync(() => api.resources.addVersion(id, null));
+  }
+
+  function getRoomAvailabilityForSlot(day, slot, existingList = sessions) {
+    const occupied = new Map();
+    existingList.forEach((item) => {
+      if (item.day === day && item.slot === slot && item.room) {
+        occupied.set(item.room, item);
+      }
+    });
+
+    return rooms.map((room) => {
+      const conflictSession = occupied.get(room.code) ?? null;
+      const isAvailableAtSlot =
+        room.status === "available" && conflictSession === null;
+      return {
+        ...room,
+        isAvailableAtSlot,
+        conflictSession,
+      };
+    });
+  }
+
+  function submitMakeupRequest({
+    module,
+    type,
+    promo,
+    group,
+    teacher,
+    room,
+    day,
+    date,
+    slot,
+    reason,
+  }) {
+    const request = {
+      id: nextId("rat"),
+      module,
+      type,
+      promo: promo ?? "Licence 3",
+      group,
+      teacher: teacher ?? "Dr. Amine Benali",
+      room: room ?? null,
+      assignedRoom: null,
+      day: day ?? "mardi",
+      date,
+      slot,
+      slotLabel: slotRangeLabel(slot),
+      reason,
+      status: "pending",
+      decisionNote: "",
+      reviewedAt: null,
+      createdAt: shortDate(),
+    };
+
+    setMakeupRequests((current) => [request, ...current]);
+    pushNotification({
+      targetRoles: ["N1"],
+      title: "Nouvelle demande de rattrapage",
+      message: `${request.teacher} demande un rattrapage (${module} · ${promo ?? "Licence 3"} ${group}) le ${dayLabel(request.day)} ${date} (${request.slotLabel}) — salle à attribuer.`,
+    });
+    sync(() =>
+      api.makeups
+        .submit({
+          module,
+          type,
+          promo: request.promo,
+          group,
+          teacher: request.teacher,
+          room: request.room ?? "À attribuer",
+          day: request.day,
+          date,
+          slot,
+          reason,
+        })
+        .then((created) => {
+          if (!created?.id) return created;
+          setMakeupRequests((current) =>
+            current.map((entry) =>
+              entry.id === request.id
+                ? { ...entry, id: created.id, createdAt: created.createdAt ?? entry.createdAt }
+                : entry,
+            ),
+          );
+          return created;
+        }),
+    );
+    return request;
+  }
+
+  function reviewMakeupRequest(requestId, decision, options = {}) {
+    const req = makeupRequests.find((item) => item.id === requestId);
+    if (!req) return { ok: false, error: "Demande introuvable." };
+
+    const ts = nowTimestamp();
+    const chosenRoom = options.assignedRoom ?? req.room;
+    const note = (options.note ?? "").trim();
+
+    if (decision === "approve") {
+      if (!chosenRoom) {
+        return {
+          ok: false,
+          error: "Veuillez sélectionner une salle disponible à attribuer.",
+        };
+      }
+
+      const check = validateSessionDraft({
+        day: req.day,
+        slot: req.slot,
+        module: req.module,
+        type: req.type,
+        promo: req.promo,
+        group: req.group,
+        teacher: req.teacher,
+        room: chosenRoom,
+      });
+      if (!check.ok) return check;
+
+      const makeupSession = {
+        id: nextId("ses"),
+        day: req.day,
+        slot: req.slot,
+        module: req.module,
+        type: req.type,
+        promo: req.promo,
+        group: req.group,
+        room: chosenRoom,
+        teacher: req.teacher,
+        status: "rattrapage",
+      };
+      setSessions((current) => [...current, makeupSession]);
+    }
+
+    const nextStatus =
+      decision === "approve"
+        ? "approved"
+        : decision === "no_room"
+          ? "no_room"
+          : "rejected";
+
+    const finalNote =
+      note ||
+      (decision === "approve"
+        ? `Salle ${chosenRoom} attribuée et rattrapage confirmé par N1.`
+        : decision === "no_room"
+          ? `Aucune salle disponible le ${dayLabel(req.day)} (${req.date}) sur le créneau ${req.slotLabel ?? req.slot}.`
+          : "Demande refusée par le chef de département (N1).");
+
+    setMakeupRequests((current) =>
+      current.map((item) =>
+        item.id === requestId
+          ? {
+              ...item,
+              status: nextStatus,
+              room: decision === "approve" ? chosenRoom : item.room,
+              assignedRoom: decision === "approve" ? chosenRoom : null,
+              decisionNote: finalNote,
+              reviewedAt: ts,
+            }
+          : item,
+      ),
+    );
+
+    if (decision === "approve") {
+      pushNotification({
+        targetRoles: ["A1", "A2"],
+        title: `Rattrapage confirmé — ${chosenRoom}`,
+        message: `Rattrapage ${req.module} (${req.promo} · ${req.group}) confirmé le ${dayLabel(req.day)} ${req.date} (${req.slotLabel}) en salle ${chosenRoom}.`,
+      });
+    } else if (decision === "no_room") {
+      pushNotification({
+        targetRoles: ["A2"],
+        title: `Aucune salle disponible (${req.module})`,
+        message: `Aucune salle R13 n'est libre le ${dayLabel(req.day)} (${req.date}) à ${req.slotLabel}. Veuillez proposer un autre créneau.`,
+      });
+    } else {
+      pushNotification({
+        targetRoles: ["A2"],
+        title: `Rattrapage refusé (${req.module})`,
+        message: finalNote,
+      });
+    }
+
+    const backendDecision = decision === "approve" ? "approve" : "reject";
+    sync(() =>
+      api.makeups.review(requestId, backendDecision, {
+        ...req,
+        room: chosenRoom ?? req.room,
+      }),
+    );
+
+    return { ok: true };
+  }
+
+  function submitSuggestedEdt({ teacher, department, slots, note }) {
+    const suggestion = {
+      id: nextId("sedt"),
+      teacher: teacher ?? "Dr. Amine Benali",
+      department: department ?? "Département Informatique",
+      slots: slots.map((item, index) => ({
+        id: nextId(`slot-${index}`),
+        promo: item.promo,
+        group: item.group,
+        module: item.module,
+        type: item.type,
+        day: item.day,
+        slot: item.slot,
+        slotLabel: slotRangeLabel(item.slot),
+        preferredRoom: item.preferredRoom || "Automatique",
+      })),
+      note: (note ?? "").trim(),
+      status: "sent",
+      createdAt: nowTimestamp(),
+      receivedAt: null,
+      reviewedAt: null,
+      n1Feedback: "",
+    };
+
+    setSuggestedEdts((current) => [suggestion, ...current]);
+    pushNotification({
+      targetRoles: ["N1"],
+      title: `Nouvel EDT suggéré (${suggestion.teacher})`,
+      message: `${suggestion.teacher} a envoyé un EDT suggéré (${suggestion.slots.length} séance${suggestion.slots.length > 1 ? "s" : ""}).`,
+    });
+    return suggestion;
+  }
+
+  function confirmSuggestedEdtReception(suggestionId) {
+    const target = suggestedEdts.find((item) => item.id === suggestionId);
+    if (!target || target.status !== "sent") return;
+    const ts = nowTimestamp();
+
+    setSuggestedEdts((current) =>
+      current.map((item) =>
+        item.id === suggestionId
+          ? { ...item, status: "received", receivedAt: ts }
+          : item,
+      ),
+    );
+    pushNotification({
+      targetRoles: ["A2"],
+      title: "Réception d'EDT suggéré confirmée",
+      message:
+        "Le chef de département (N1) a accusé réception de votre proposition d'emploi du temps et vérifie sa faisabilité.",
+    });
+  }
+
+  function evaluateSuggestedEdt(suggestion, customRooms = {}) {
+    const simulatedSessions = [...sessions];
+
+    return suggestion.slots.map((slotItem) => {
+      const availList = getRoomAvailabilityForSlot(
+        slotItem.day,
+        slotItem.slot,
+        simulatedSessions,
+      );
+      const preferred =
+        customRooms[slotItem.id] ??
+        (slotItem.preferredRoom && slotItem.preferredRoom !== "Automatique"
+          ? slotItem.preferredRoom
+          : availList.find((r) => r.isAvailableAtSlot)?.code ?? "");
+
+      if (!preferred) {
+        return {
+          slotId: slotItem.id,
+          ok: false,
+          assignedRoom: "",
+          reason: `Aucune salle disponible le ${dayLabel(slotItem.day)} à ${slotItem.slotLabel}.`,
+        };
+      }
+
+      const check = validateSessionDraft(
+        {
+          day: slotItem.day,
+          slot: slotItem.slot,
+          module: slotItem.module,
+          type: slotItem.type,
+          promo: slotItem.promo,
+          group: slotItem.group,
+          teacher: suggestion.teacher,
+          room: preferred,
+        },
+        simulatedSessions,
+      );
+
+      if (!check.ok) {
+        return {
+          slotId: slotItem.id,
+          ok: false,
+          assignedRoom: preferred,
+          reason: check.error,
+        };
+      }
+
+      simulatedSessions.push({
+        id: `sim-${slotItem.id}`,
+        day: slotItem.day,
+        slot: slotItem.slot,
+        module: slotItem.module,
+        type: slotItem.type,
+        promo: slotItem.promo,
+        group: slotItem.group,
+        teacher: suggestion.teacher,
+        room: preferred,
+      });
+
+      return {
+        slotId: slotItem.id,
+        ok: true,
+        assignedRoom: preferred,
+        reason: `Réalisable · Salle ${preferred} disponible.`,
+      };
+    });
+  }
+
+  function applySuggestedEdt(suggestionId, { decision, note, customRooms = {} }) {
+    const target = suggestedEdts.find((item) => item.id === suggestionId);
+    if (!target) return { ok: false, error: "Proposition introuvable." };
+    const ts = nowTimestamp();
+
+    if (decision === "apply") {
+      if (edtStatus === "publie") {
+        return {
+          ok: false,
+          error:
+            "L'EDT global est déjà publié et verrouillé (E-06). Utilisez les rattrapages ou déclarez la proposition non applicable directement.",
+        };
+      }
+
+      const evaluation = evaluateSuggestedEdt(target, customRooms);
+      const failed = evaluation.find((item) => !item.ok);
+      if (failed) {
+        return { ok: false, error: failed.reason };
+      }
+
+      const createdSessions = target.slots.map((slotItem, idx) => ({
+        id: nextId("ses"),
+        day: slotItem.day,
+        slot: slotItem.slot,
+        module: slotItem.module,
+        type: slotItem.type,
+        promo: slotItem.promo,
+        group: slotItem.group,
+        room: evaluation[idx].assignedRoom,
+        teacher: target.teacher,
+        status: "brouillon",
+      }));
+
+      setSessions((current) => [...current, ...createdSessions]);
+      createdSessions.forEach((ses) => {
+        sync(() => api.sessions.create(ses));
+      });
+
+      const finalNote =
+        (note ?? "").trim() ||
+        `EDT suggéré validé et intégré (${createdSessions.length} séance(s) ajoutée(s)).`;
+
+      setSuggestedEdts((current) =>
+        current.map((item) =>
+          item.id === suggestionId
+            ? {
+                ...item,
+                status: "feasible",
+                receivedAt: item.receivedAt ?? ts,
+                reviewedAt: ts,
+                n1Feedback: finalNote,
+                slots: item.slots.map((slotItem, idx) => ({
+                  ...slotItem,
+                  assignedRoom: evaluation[idx].assignedRoom,
+                })),
+              }
+            : item,
+        ),
+      );
+
+      pushNotification({
+        targetRoles: ["A2"],
+        title: "EDT suggéré validé et intégré",
+        message: `${finalNote} Consultez votre onglet Emploi du temps.`,
+      });
+
+      return { ok: true };
+    }
+
+    const rejectNote =
+      (note ?? "").trim() ||
+      "Les créneaux proposés entrent en conflit avec l'EDT ou les salles disponibles.";
+    setSuggestedEdts((current) =>
+      current.map((item) =>
+        item.id === suggestionId
+          ? {
+              ...item,
+              status: "conflict",
+              receivedAt: item.receivedAt ?? ts,
+              reviewedAt: ts,
+              n1Feedback: rejectNote,
+            }
+          : item,
+      ),
+    );
+    pushNotification({
+      targetRoles: ["A2"],
+      title: "EDT suggéré non réalisable",
+      message: rejectNote,
+    });
+    return { ok: true };
+  }
+
+  function getStudentModuleStats(studentMatricule) {
+    return MODULES.map((mod) => {
+      const modRecords = absenceRecords.filter(
+        (record) =>
+          record.studentMatricule === studentMatricule &&
+          record.module === mod.name,
+      );
+      const unjustified = modRecords.filter(
+        (record) => record.status !== "justifiee",
+      ).length;
+      const justified = modRecords.filter(
+        (record) => record.status === "justifiee",
+      ).length;
+      const rate = Math.min(
+        100,
+        Math.round((unjustified / mod.totalSessions) * 100),
+      );
+      return {
+        ...mod,
+        unjustified,
+        justified,
+        rate,
+        overThreshold: unjustified >= absenceThreshold,
+      };
+    });
+  }
+
+  const flaggedStudents = (() => {
+    const map = new Map();
+    absenceRecords.forEach((record) => {
+      if (record.status === "justifiee") return;
+      const key = `${record.studentMatricule}::${record.module}`;
+      const prev = map.get(key);
+      map.set(key, {
+        key,
+        studentMatricule: record.studentMatricule,
+        studentName: record.studentName,
+        group: record.group,
+        module: record.module,
+        count: (prev?.count ?? 0) + 1,
+      });
+    });
+    return [...map.values()]
+      .filter((entry) => entry.count >= absenceThreshold)
+      .sort((a, b) => b.count - a.count);
+  })();
+
+  const value = {
+    sessions,
+    rooms,
+    academicLevels,
+    edtStatus,
+    edtLevelStatus,
+    w1Timeline,
+    absenceRecords,
+    absenceThreshold,
+    setAbsenceThreshold,
+    flaggedStudents,
+    exclusions,
+    announcements,
+    resources,
+    makeupRequests,
+    suggestedEdts,
+    notifications,
+    qrSessions,
+    liveAttendance,
+    closedSessions,
+    allStudents: ALL_STUDENTS,
+    toggleRoomStatus,
+    addGroupToLevel,
+    addAcademicLevel,
+    createSession,
+    publishEdt,
+    saveLevelSessions,
+    publishLevelEdt,
+    validateLevelSessions,
+    validateSessionDraft,
+    getRoomAvailabilityForSlot,
+    ensureQrSession,
+    rotateQrSession,
+    markStudentAttendance,
+    scanQrAsStudent,
+    finalizeSessionAttendance,
+    submitJustificatif,
+    reviewJustificatif,
+    proposeExclusion,
+    decideExclusion,
+    publishAnnouncement,
+    publishResource,
+    addResourceVersion,
+    submitMakeupRequest,
+    reviewMakeupRequest,
+    submitSuggestedEdt,
+    confirmSuggestedEdtReception,
+    evaluateSuggestedEdt,
+    applySuggestedEdt,
+    markNotificationsRead,
+    getStudentModuleStats,
+  };
+
+  return (
+    <AppDataContext.Provider value={value}>
+      {children}
+    </AppDataContext.Provider>
+  );
+}
+
+export function useAppData() {
+  const context = useContext(AppDataContext);
+
+  if (!context) {
+    throw new Error("useAppData doit être utilisé dans AppDataProvider.");
+  }
+
+  return context;
+}
