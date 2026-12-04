@@ -1,10 +1,5 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import Login, { MOCK_ACCOUNTS } from "./Login";
-import Dashboard from "./Dashboard";
-import TeacherDashboard from "./TeacherDashboard";
-import DepartmentDashboard from "./DepartmentDashboard";
-import DeanDashboard from "./DeanDashboard";
-import RectorDashboard from "./RectorDashboard";
 import { AppDataProvider } from "./AppData";
 import { LanguageProvider, translatePhrase, useLanguage } from "./i18n";
 import {
@@ -92,23 +87,32 @@ function AppShell() {
     return <Login onSubmit={handleLogin} onSuccess={setUser} />;
   }
 
-  if (user.role === "A2") {
-    return <TeacherDashboard user={user} onLogout={handleLogout} />;
-  }
+  const RoleDashboard = DASHBOARDS[user.role] ?? DASHBOARDS.A1;
+  return (
+    <Suspense fallback={<DashboardLoading />}>
+      <RoleDashboard user={user} onLogout={handleLogout} />
+    </Suspense>
+  );
+}
 
-  if (user.role === "N1") {
-    return <DepartmentDashboard user={user} onLogout={handleLogout} />;
-  }
+/* Chaque espace est chargé à la demande : un rôle ne télécharge que son tableau de bord. */
+const DASHBOARDS = {
+  A1: lazy(() => import("./Dashboard")),
+  A2: lazy(() => import("./TeacherDashboard")),
+  N1: lazy(() => import("./DepartmentDashboard")),
+  N2: lazy(() => import("./DeanDashboard")),
+  N3: lazy(() => import("./RectorDashboard")),
+};
 
-  if (user.role === "N2") {
-    return <DeanDashboard user={user} onLogout={handleLogout} />;
-  }
-
-  if (user.role === "N3") {
-    return <RectorDashboard user={user} onLogout={handleLogout} />;
-  }
-
-  return <Dashboard user={user} onLogout={handleLogout} />;
+function DashboardLoading() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-dvh items-center justify-center bg-canvas text-sm text-slate-500"
+    >
+      Chargement…
+    </div>
+  );
 }
 
 export default function App() {

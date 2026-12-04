@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  AlertTriangle,
   ArrowLeft,
   Building2,
   CalendarDays,
@@ -15,7 +14,6 @@ import {
   Lock,
   LogOut,
   Mail,
-  MapPin,
   Pencil,
   Plus,
   Save,

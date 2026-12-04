@@ -27,27 +27,6 @@ const ROLE_LABELS = {
   A2: "Enseignant",
 };
 
-const MESSAGE_MIME = new Set([
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "image/jpeg",
-  "image/png",
-]);
-const MESSAGE_EXT = new Set([
-  ".pdf",
-  ".doc",
-  ".docx",
-  ".ppt",
-  ".pptx",
-  ".jpg",
-  ".jpeg",
-  ".png",
-]);
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-
 const parseAttachment = messageUpload.single("attachment");
 
 function discardUpload(req) {

@@ -132,10 +132,6 @@ const INPUT_BASE =
 /*  Petits composants internes                                                */
 /* -------------------------------------------------------------------------- */
 
-function LogoMark({ className = "" }) {
-  return <UniversityEmblem className={className} title={UNIVERSITY_FR} />;
-}
-
 function FieldError({ id, children }) {
   return (
     <p

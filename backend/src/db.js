@@ -148,10 +148,6 @@ export function list(name) {
   return store.data[name] ?? [];
 }
 
-export function getById(name, id) {
-  return list(name).find((item) => String(item.id) === String(id)) ?? null;
-}
-
 export function find(name, predicate) {
   return list(name).find(predicate) ?? null;
 }
@@ -197,7 +193,3 @@ export function replaceCollection(name, documents) {
   return documents;
 }
 
-export function nextId(prefix) {
-  sequence += 1;
-  return `${prefix}-${Date.now().toString(36)}-${sequence}`;
-}

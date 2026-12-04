@@ -34,6 +34,7 @@ import {
   JS_DAY_IDS,
   MODULES,
   PROMOS,
+  QR_TTL_MS,
   SLOT_INDEX,
   TIME_SLOTS,
   dayLabel,
@@ -88,6 +89,7 @@ const RESOURCE_FILE_TYPES = {
 };
 const ALLOWED_FILE_EXTENSIONS = Object.keys(RESOURCE_FILE_TYPES);
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
+const QR_TTL_SECONDS = QR_TTL_MS / 1000;
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
 
 function capitalizeLabel(value) {
@@ -1508,7 +1510,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   const session =
     teacherSessions.find((item) => item.id === sessionId) ??
     teacherSessions[0];
-  const [secondsLeft, setSecondsLeft] = useState(60);
+  const [secondsLeft, setSecondsLeft] = useState(QR_TTL_SECONDS);
   const [scanNotice, setScanNotice] = useState("");
   const [closeNotice, setCloseNotice] = useState("");
   const [remote, setRemote] = useState({
@@ -1543,6 +1545,9 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
     session && Object.prototype.hasOwnProperty.call(closedSessions, session.id);
   const remoteClosed =
     remote.sessionId === session?.id && Boolean(remote.closedAt);
+  // Avec le backend, on attend le premier état serveur de la séance avant
+  // d'émettre un QR (évite de demander un QR pour un appel déjà clôturé).
+  const remoteKnown = !isBackendConnected() || remote.sessionId === session?.id;
   const activeQr = session ? qrSessions[session.id] : null;
   const qrToken = activeQr?.token ?? "INIT0000";
   const sessionKey = session?.id;
@@ -1599,7 +1604,15 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
           ids: new Set(presentNow.map((item) => item.key)),
         };
       } catch {
-        /* API momentanément indisponible : nouvel essai au prochain cycle */
+        // API momentanément indisponible : le QR local reste utilisable,
+        // nouvel essai au prochain cycle.
+        if (active) {
+          setRemote((current) =>
+            current.sessionId === sessionKey
+              ? current
+              : { sessionId: sessionKey, roster: [], closedAt: null },
+          );
+        }
       }
     }
 
@@ -1612,17 +1625,18 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   }, [sessionKey, sessionGroup, isClosed, remoteClosed]);
 
   useEffect(() => {
-    if (session && !activeQr) {
+    // ensureQrSession réutilise le QR encore valide, sinon en émet un nouveau.
+    if (session && remoteKnown && !isClosed && !remoteClosed) {
       ensureQrSession(session);
     }
-  }, [session, activeQr, ensureQrSession]);
+  }, [session, remoteKnown, activeQr, isClosed, remoteClosed, ensureQrSession]);
 
   useEffect(() => {
-    if (!session || isClosed) return undefined;
+    if (!session || !remoteKnown || isClosed || remoteClosed) return undefined;
 
     if (secondsLeft <= 0) {
       rotateQrSession(session.id);
-      setSecondsLeft(60);
+      setSecondsLeft(QR_TTL_SECONDS);
       return undefined;
     }
 
@@ -1631,7 +1645,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
       1000,
     );
     return () => window.clearTimeout(timer);
-  }, [secondsLeft, isClosed, session, rotateQrSession]);
+  }, [secondsLeft, remoteKnown, isClosed, remoteClosed, session, rotateQrSession]);
 
   if (!session) {
     return (
@@ -1652,16 +1666,15 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   const pendingCount = students.length - presentCount - absentCount;
 
   function regenerate() {
-    if (isClosed) return;
+    if (!remoteKnown || isClosed || remoteClosed) return;
     rotateQrSession(session.id);
-    setSecondsLeft(60);
+    setSecondsLeft(QR_TTL_SECONDS);
   }
 
   function handleSessionChange(event) {
     const nextId = event.target.value;
     onSessionChange(nextId);
-    rotateQrSession(nextId);
-    setSecondsLeft(60);
+    setSecondsLeft(QR_TTL_SECONDS);
     setScanNotice("");
     setCloseNotice("");
   }

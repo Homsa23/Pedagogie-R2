@@ -34,7 +34,6 @@ export const SLOT_INDEX = new Map(
   TIME_SLOTS.map((slot, index) => [slot.id, index]),
 );
 
-export const SPECIALTIES = ["Informatique", "Mathématiques"];
 export const PROMOS = ["Licence 3", "Licence 2", "Master 1"];
 export const GROUPS = ["Groupe 1", "Groupe 2", "Groupe 3"];
 
@@ -793,6 +792,9 @@ export function nowTimestamp() {
   }).format(new Date());
 }
 
+/** Validité d'un QR de présence : alignée sur QR_TTL_SECONDS du backend (60 s). */
+export const QR_TTL_MS = 60_000;
+
 export function createQrToken() {
   return Math.random().toString(36).slice(2, 10).toUpperCase();
 }
@@ -1259,54 +1261,59 @@ export function AppDataProvider({ children }) {
     });
   }
 
+  /**
+   * Demande un QR signé au serveur. Si l'appel est déjà clôturé côté serveur
+   * (409), la séance est marquée clôturée localement : le panneau affiche
+   * « Appel clôturé » et cesse toute rotation.
+   */
+  function requestServerQr(sessionId) {
+    sync(() =>
+      api.attendance
+        .issueQr(sessionId)
+        .then((data) => {
+          setQrSessions((current) => ({
+            ...current,
+            [sessionId]: {
+              sessionId,
+              token: data.token,
+              expiresAt: data.expiresAt,
+            },
+          }));
+          return data;
+        })
+        .catch((error) => {
+          if (error?.status !== 409) throw error;
+          setClosedSessions((current) =>
+            current[sessionId] !== undefined
+              ? current
+              : { ...current, [sessionId]: null },
+          );
+          return null;
+        }),
+    );
+  }
+
+  function createLocalQr(sessionId) {
+    const created = {
+      sessionId,
+      token: createQrToken(),
+      expiresAt: Date.now() + QR_TTL_MS,
+    };
+    setQrSessions((current) => ({ ...current, [sessionId]: created }));
+    return created;
+  }
+
   function ensureQrSession(session) {
     const existing = qrSessions[session.id];
-    const now = Date.now();
-    if (existing && existing.expiresAt > now) {
-      return existing;
-    }
-    const created = {
-      sessionId: session.id,
-      token: createQrToken(),
-      expiresAt: now + 60000,
-    };
-    setQrSessions((current) => ({ ...current, [session.id]: created }));
-    sync(() =>
-      api.attendance.issueQr(session.id).then((data) => {
-        setQrSessions((current) => ({
-          ...current,
-          [session.id]: {
-            sessionId: session.id,
-            token: data.token,
-            expiresAt: data.expiresAt,
-          },
-        }));
-        return data;
-      }),
-    );
+    if (existing && existing.expiresAt > Date.now()) return existing;
+    const created = createLocalQr(session.id);
+    if (closedSessions[session.id] === undefined) requestServerQr(session.id);
     return created;
   }
 
   function rotateQrSession(sessionId) {
-    const updated = {
-      sessionId,
-      token: createQrToken(),
-      expiresAt: Date.now() + 60000,
-    };
-    setQrSessions((current) => ({ ...current, [sessionId]: updated }));
-    sync(() =>
-      api.attendance.issueQr(sessionId).then((data) => {
-        setQrSessions((current) => ({
-          ...current,
-          [sessionId]: {
-            sessionId,
-            token: data.token,
-            expiresAt: data.expiresAt,
-          },
-        }));
-        return data;
-      }),
-    );
+    const updated = createLocalQr(sessionId);
+    if (closedSessions[sessionId] === undefined) requestServerQr(sessionId);
     return updated;
   }
 

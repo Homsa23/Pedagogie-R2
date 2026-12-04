@@ -72,7 +72,6 @@ export function requireRole(...roles) {
 
 /** Rôles connus de la plateforme (RBAC explicite sur chaque route). */
 export const ALL_ROLES = ["A1", "A2", "N1", "N2", "N3"];
-export const STAFF_ROLES = ["A2", "N1", "N2", "N3"];
 export const SUPERVISION_ROLES = ["N1", "N2", "N3"];
 
 export const jwtSecret = SECRET;
