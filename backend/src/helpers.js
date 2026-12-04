@@ -51,6 +51,7 @@ export function frDate(date = new Date()) {
 export function createNotification({
   targetRoles,
   targetMatricule = null,
+  recipientMatricule = null,
   title,
   message,
 }) {
@@ -58,6 +59,8 @@ export function createNotification({
   return insert("notifications", {
     targetRoles,
     targetMatricule,
+    // Destinataire nominatif, quel que soit le rôle (ex. message à un enseignant).
+    recipientMatricule,
     title,
     message,
     createdAt: frTimestamp(now),

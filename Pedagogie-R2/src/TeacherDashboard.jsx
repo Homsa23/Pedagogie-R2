@@ -11,8 +11,10 @@ import {
   FileText,
   FileUp,
   FolderUp,
+  GraduationCap,
   History,
   LogOut,
+  Mail,
   MapPin,
   Megaphone,
   Plus,
@@ -51,13 +53,17 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api, isBackendConnected, sync } from "./services/api";
+import { MessagesTab } from "./Messaging";
+import { TeacherGradesView } from "./ProgresGrades";
 
 const TEACHER_MODULES = MODULES.slice(0, 3);
 
 const TEACHER_TABS = [
   { id: "presences", label: "Présences", icon: QrCode },
-  { id: "schedule", label: "Emploi du temps", icon: CalendarDays },
+  { id: "schedule", label: "Emploi du temps", shortLabel: "EDT", icon: CalendarDays },
   { id: "resources", label: "Ressources", icon: FolderUp },
+  { id: "notes", label: "Notes PROGRES", shortLabel: "Notes", icon: GraduationCap },
+  { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 
@@ -2744,6 +2750,10 @@ export default function TeacherDashboard({ user, onLogout }) {
         <div className={activeTab === "resources" ? "" : "hidden"}>
           <TeacherResourcesTab user={user} />
         </div>
+
+        {activeTab === "notes" && <TeacherGradesView user={user} />}
+
+        {activeTab === "messages" && <MessagesTab user={user} />}
 
         <div className={activeTab === "profil" ? "" : "hidden"}>
           <TeacherProfileTab user={user} onLogout={onLogout} />

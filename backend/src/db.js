@@ -27,6 +27,8 @@ export const COLLECTIONS = [
   "attendance",
   "idempotency",
   "transmissions",
+  "grades",
+  "messages",
   "meta",
 ];
 

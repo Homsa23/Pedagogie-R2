@@ -2,7 +2,8 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { initStore, store } from "./db.js";
-import { seedIfEmpty } from "./seed.js";
+import { ensureSeedExtensions, seedIfEmpty } from "./seed.js";
+import { verifyToken } from "./auth.js";
 import { mountSwagger } from "./swagger.js";
 import authRoutes from "./routes/auth.js";
 import scheduleRoutes from "./routes/schedule.js";
@@ -14,13 +15,51 @@ import progresRoutes from "./routes/progres.js";
 import auditRoutes from "./routes/audit.js";
 import exportRoutes from "./routes/exports.js";
 import mockRoutes from "./routes/mocks.js";
+import messagesRoutes from "./routes/messages.js";
 
 const PORT = Number(process.env.PORT || 8000);
+
+/**
+ * Le Recteur (N3) dispose d'une supervision globale en LECTURE SEULE.
+ * Défense en profondeur : en plus du RBAC de chaque route, toute requête
+ * d'écriture émise par un compte N3 est refusée, sauf la messagerie
+ * hiérarchique et le marquage de ses propres notifications comme lues.
+ */
+const N3_WRITE_ALLOWLIST = [
+  { method: "POST", pattern: /^\/api\/messages\/?$/ },
+  { method: "POST", pattern: /^\/api\/notifications\/(read-all|[^/]+\/read)\/?$/ },
+  { method: "POST", pattern: /^\/api\/auth\/login\/?$/ },
+];
+
+function rectorReadOnly(req, res, next) {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) return next();
+  let payload;
+  try {
+    payload = verifyToken(header.slice(7));
+  } catch {
+    return next();
+  }
+  if (payload?.role !== "N3") return next();
+  const allowed = N3_WRITE_ALLOWLIST.some(
+    (rule) => rule.method === req.method && rule.pattern.test(req.originalUrl.split("?")[0]),
+  );
+  if (allowed) return next();
+  return res.status(403).json({
+    error:
+      "Accès refusé : le Recteur (N3) dispose d'une supervision en lecture seule (aucune modification de l'EDT, des justificatifs, des notes ou des décisions W3).",
+  });
+}
 
 async function start() {
   await initStore();
   const seeded = seedIfEmpty();
   if (seeded) console.log("[seed] Base vide : jeu de démonstration créé.");
+  const extended = ensureSeedExtensions();
+  if (extended.length > 0) {
+    console.log(`[seed] Données complétées : ${extended.join(", ")}.`);
+  }
 
   const app = express();
   const origins = (process.env.FRONTEND_ORIGIN || "http://localhost:3000")
@@ -63,6 +102,7 @@ async function start() {
     });
   });
 
+  app.use("/api", rectorReadOnly);
   app.use("/api/auth", authRoutes);
   app.use("/api", scheduleRoutes);
   app.use("/api", attendanceRoutes);
@@ -70,6 +110,7 @@ async function start() {
   app.use("/api", pedagogyRoutes);
   app.use("/api", notificationsRoutes);
   app.use("/api", progresRoutes);
+  app.use("/api", messagesRoutes);
   app.use("/api", auditRoutes);
   app.use("/api", exportRoutes);
   app.use("/mock", mockRoutes);

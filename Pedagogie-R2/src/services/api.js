@@ -195,6 +195,30 @@ async function download(path, fallbackName = "document") {
   return { ok: true, filename };
 }
 
+/** Récupère un fichier protégé sous forme de Blob (aperçu dans l'interface). */
+async function fetchBlob(path) {
+  const token = getToken();
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new ApiError("API indisponible.", 0, null);
+  }
+  if (!response.ok) {
+    let message = `Erreur HTTP ${response.status}`;
+    try {
+      const payload = await response.json();
+      message = payload.error || message;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(message, response.status, null);
+  }
+  return response.blob();
+}
+
 /** Vérifie l'accès M3 sans conserver le fichier téléchargé. */
 async function checkResourceAccess(resourceId) {
   const token = getToken();
@@ -409,6 +433,13 @@ export const api = {
     },
   },
   progres: {
+    /** Notes PROGRES — lecture seule, périmètre filtré côté serveur. */
+    grades: (params = {}) => {
+      const query = new URLSearchParams(
+        Object.entries(params).filter(([, value]) => Boolean(value)),
+      ).toString();
+      return request(`/api/progres/grades${query ? `?${query}` : ""}`);
+    },
     transmit: (key) =>
       request("/api/progres/transmissions", {
         method: "POST",
@@ -423,6 +454,23 @@ export const api = {
   },
   audit: {
     list: (limit = 50) => request(`/api/audit?limit=${limit}`),
+  },
+  messages: {
+    list: () => request("/api/messages"),
+    send: ({ recipientRole, recipientMatricule, subject, body, parentId, file }) => {
+      const form = new FormData();
+      if (recipientRole) form.append("recipientRole", recipientRole);
+      if (recipientMatricule) form.append("recipientMatricule", recipientMatricule);
+      if (parentId) form.append("parentId", parentId);
+      form.append("subject", subject);
+      form.append("body", body);
+      if (file) form.append("attachment", file);
+      return request("/api/messages", { method: "POST", body: form, isForm: true });
+    },
+    download: (id, fileName) =>
+      download(`/api/messages/${encodeURIComponent(id)}/attachment`, fileName),
+    attachmentBlob: (id) =>
+      fetchBlob(`/api/messages/${encodeURIComponent(id)}/attachment`),
   },
   health: () => request("/api/health"),
 };

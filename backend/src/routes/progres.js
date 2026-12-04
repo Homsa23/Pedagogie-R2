@@ -6,10 +6,88 @@ import { frTimestamp } from "../helpers.js";
 
 const router = express.Router();
 
+/* -------------------------------------------------------------------------- */
+/*  Notes PROGRES — STRICTEMENT EN LECTURE SEULE                              */
+/*  Aucune route d'écriture n'existe : toute tentative renvoie 405.           */
+/* -------------------------------------------------------------------------- */
+
+const GRADES_READ_ONLY_ERROR =
+  "Notes PROGRES en lecture seule : aucune modification n'est possible depuis R2.";
+
+function teacherScope(user) {
+  const pairs = new Set();
+  list("sessions")
+    .filter((session) => session.teacher === user.name)
+    .forEach((session) => pairs.add(`${session.module}::${session.group}`));
+  return pairs;
+}
+
+function departmentGroups(user) {
+  return new Set(
+    list("groups")
+      .filter((group) => group.department === user.department)
+      .map((group) => group.name),
+  );
+}
+
+function scopedGrades(user) {
+  const grades = list("grades");
+  switch (user.role) {
+    case "A1":
+      return grades.filter((item) => item.studentMatricule === user.matricule);
+    case "A2": {
+      const pairs = teacherScope(user);
+      return grades.filter((item) => pairs.has(`${item.module}::${item.group}`));
+    }
+    case "N1": {
+      const groups = departmentGroups(user);
+      return grades.filter(
+        (item) =>
+          item.department === user.department &&
+          (groups.size === 0 || groups.has(item.group)),
+      );
+    }
+    case "N2":
+    case "N3":
+      return grades;
+    default:
+      return [];
+  }
+}
+
+router.get(
+  "/progres/grades",
+  requireAuth,
+  requireRole("A1", "A2", "N1", "N2", "N3"),
+  (req, res) => {
+    let items = scopedGrades(req.user);
+    if (req.query.module) {
+      items = items.filter((item) => item.module === req.query.module);
+    }
+    if (req.query.group) {
+      items = items.filter((item) => item.group === req.query.group);
+    }
+    res.set("Cache-Control", "no-store");
+    res.json({
+      readOnly: true,
+      source: "PROGRES",
+      scope: req.user.role,
+      count: items.length,
+      grades: items,
+    });
+  },
+);
+
+router.all(["/progres/grades", "/progres/grades/*"], (req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  res.set("Allow", "GET");
+  return res.status(405).json({ error: GRADES_READ_ONLY_ERROR });
+});
+
 router.get(
   "/progres/transmissions",
   requireAuth,
-  requireRole("N1", "N2"),
+  requireRole("N1", "N2", "N3"),
   (_req, res) => {
     res.json(list("transmissions"));
   },

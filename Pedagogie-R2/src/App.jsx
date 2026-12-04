@@ -4,6 +4,7 @@ import Dashboard from "./Dashboard";
 import TeacherDashboard from "./TeacherDashboard";
 import DepartmentDashboard from "./DepartmentDashboard";
 import DeanDashboard from "./DeanDashboard";
+import RectorDashboard from "./RectorDashboard";
 import { AppDataProvider } from "./AppData";
 import { LanguageProvider } from "./i18n";
 import {
@@ -19,6 +20,7 @@ const ROLE_TITLES = {
   A2: "Espace enseignant — PUI R2 Pédagogie",
   N1: "Chef de département (N1) — PUI R2 Pédagogie",
   N2: "Doyen / Faculté (N2) — PUI R2 Pédagogie",
+  N3: "Recteur — Supervision globale (N3) — PUI R2 Pédagogie",
 };
 
 const OFFLINE_ACCOUNTS = new Map(
@@ -94,6 +96,10 @@ function AppShell() {
 
   if (user.role === "N2") {
     return <DeanDashboard user={user} onLogout={handleLogout} />;
+  }
+
+  if (user.role === "N3") {
+    return <RectorDashboard user={user} onLogout={handleLogout} />;
   }
 
   return <Dashboard user={user} onLogout={handleLogout} />;

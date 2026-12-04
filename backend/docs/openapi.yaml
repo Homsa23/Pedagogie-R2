@@ -5,7 +5,9 @@ info:
   description: |
     API REST du Portail Universitaire Interactif — R2 Pédagogie.
 
-    Rôles : `A1` étudiant, `A2` enseignant, `N1` chef de département, `N2` doyen.
+    Rôles : `A1` étudiant, `A2` enseignant, `N1` chef de département, `N2` doyen,
+    `N3` recteur (supervision globale en lecture seule : toute requête d'écriture
+    d'un compte N3 est refusée en 403, hormis la messagerie hiérarchique).
     Authentification par JWT (`Authorization: Bearer <token>`).
     En l'absence de variables Firebase, l'API utilise un stockage JSON local et
     s'amorce automatiquement avec un jeu de démonstration.
@@ -20,6 +22,7 @@ tags:
   - name: Pédagogie (W3 / W4)
   - name: Notifications
   - name: PROGRES
+  - name: Messagerie
   - name: Exports
   - name: Audit
   - name: Mocks
@@ -614,10 +617,118 @@ paths:
         - { in: path, name: id, required: true, schema: { type: string } }
       responses:
         "200": { description: OK }
+  /api/progres/grades:
+    get:
+      tags: [PROGRES]
+      summary: Notes PROGRES en lecture seule (périmètre selon le rôle)
+      description: |
+        Notes simulées issues de PROGRES. **Lecture seule** : aucune route
+        d'écriture n'existe et toute méthode autre que GET renvoie `405`.
+        Périmètre : `A1` ses propres notes · `A2` modules/groupes enseignés ·
+        `N1` groupes de son département · `N2`/`N3` vue globale.
+      parameters:
+        - { in: query, name: module, schema: { type: string } }
+        - { in: query, name: group, schema: { type: string } }
+      responses:
+        "200":
+          description: Notes du périmètre de l'utilisateur
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  readOnly: { type: boolean, example: true }
+                  source: { type: string, example: PROGRES }
+                  scope: { type: string, example: A1 }
+                  count: { type: integer }
+                  grades:
+                    type: array
+                    items: { $ref: "#/components/schemas/Grade" }
+        "403": { description: Rôle non autorisé }
+    post:
+      tags: [PROGRES]
+      summary: Interdit — notes en lecture seule
+      responses:
+        "405": { description: "Méthode non autorisée (en-tête Allow: GET)" }
+    put:
+      tags: [PROGRES]
+      summary: Interdit — notes en lecture seule
+      responses:
+        "405": { description: "Méthode non autorisée (en-tête Allow: GET)" }
+    patch:
+      tags: [PROGRES]
+      summary: Interdit — notes en lecture seule
+      responses:
+        "405": { description: "Méthode non autorisée (en-tête Allow: GET)" }
+    delete:
+      tags: [PROGRES]
+      summary: Interdit — notes en lecture seule
+      responses:
+        "405": { description: "Méthode non autorisée (en-tête Allow: GET)" }
+  /api/messages:
+    get:
+      tags: [Messagerie]
+      summary: Messages envoyés et reçus (N3, N2, N1, A2)
+      responses:
+        "200":
+          description: Messages visibles par l'utilisateur
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Message" }
+        "403": { description: Rôle hors messagerie hiérarchique }
+    post:
+      tags: [Messagerie]
+      summary: Envoyer un message (avec pièce jointe optionnelle)
+      description: |
+        Hiérarchie : `N3 → N2 → N1 → A2`. L'envoi descendant est libre ;
+        l'envoi ascendant n'est possible qu'en réponse (`parentId`) à un message
+        reçu. `N1` peut écrire à un enseignant précis ou à tous (sans
+        `recipientMatricule`). Hors hiérarchie : `403`.
+        Pièces jointes : PDF, DOC/DOCX, PPT/PPTX, JPG, PNG — 20 Mo maximum.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [subject, body]
+              properties:
+                recipientRole: { type: string, enum: [N2, N1, A2], description: Requis hors réponse }
+                recipientMatricule: { type: string, description: Destinataire précis (optionnel) }
+                parentId: { type: string, description: Message auquel on répond }
+                subject: { type: string, maxLength: 160 }
+                body: { type: string, maxLength: 5000 }
+                attachment: { type: string, format: binary }
+      responses:
+        "201":
+          description: Message envoyé (notification créée pour le destinataire)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { description: Champ manquant ou format de fichier non autorisé }
+        "403": { description: Hors hiérarchie }
+        "404": { description: Destinataire ou message d'origine introuvable }
+        "413": { description: Pièce jointe supérieure à 20 Mo }
+  /api/messages/{id}/attachment:
+    get:
+      tags: [Messagerie]
+      summary: Télécharger la pièce jointe (expéditeur ou destinataire uniquement)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Fichier
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { description: Ni expéditeur ni destinataire }
+        "404": { description: Message ou fichier introuvable }
   /api/progres/transmissions:
     get:
       tags: [PROGRES]
-      summary: Historique des transmissions (N1/N2)
+      summary: Historique des transmissions (N1/N2/N3)
       responses:
         "200": { description: Transmissions }
     post:
@@ -763,14 +874,60 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    Grade:
+      type: object
+      description: Note PROGRES (lecture seule)
+      properties:
+        id: { type: string }
+        studentMatricule: { type: string }
+        studentName: { type: string }
+        group: { type: string }
+        promo: { type: string }
+        module: { type: string }
+        moduleCode: { type: string }
+        coefficient: { type: integer }
+        noteTd: { type: number, minimum: 0, maximum: 20 }
+        noteExamen: { type: number, minimum: 0, maximum: 20 }
+        moyenne: { type: number, minimum: 0, maximum: 20 }
+        credits: { type: integer }
+        creditsMax: { type: integer }
+        session: { type: string, enum: [Normale, Rattrapage] }
+        statut: { type: string, enum: [Admis, Ajourné] }
+        semestre: { type: string, example: S5 }
+        anneeUniversitaire: { type: string, example: 2025-2026 }
+    Message:
+      type: object
+      properties:
+        id: { type: string }
+        senderMatricule: { type: string }
+        senderName: { type: string }
+        senderRole: { type: string, enum: [N3, N2, N1, A2] }
+        recipientRole: { type: string, enum: [N3, N2, N1, A2] }
+        recipientMatricule: { type: string, nullable: true, description: null = tous les utilisateurs du rôle }
+        recipientLabel: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        parentId: { type: string, nullable: true }
+        direction: { type: string, enum: [sent, received] }
+        createdAt: { type: string }
+        createdAtIso: { type: string, format: date-time }
+        attachment:
+          type: object
+          nullable: true
+          properties:
+            fileName: { type: string }
+            mimeType: { type: string }
+            size: { type: string }
+            available: { type: boolean }
     User:
       type: object
       properties:
         id: { type: string }
         matricule: { type: string }
-        role: { type: string, enum: [A1, A2, N1, N2] }
+        role: { type: string, enum: [A1, A2, N1, N2, N3] }
         profile: { type: string }
         name: { type: string }
+        institution: { type: string, description: Renseigné pour le Recteur (N3) }
         level: { type: string }
         promo: { type: string }
         group: { type: string }

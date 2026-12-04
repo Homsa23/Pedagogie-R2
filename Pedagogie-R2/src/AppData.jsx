@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, getToken, isBackendConnected, sync } from "./services/api";
+import { buildGrades } from "./progresGradeData";
 
 export const DAYS = [
   { id: "dimanche", short: "Dim", label: "Dimanche", numeric: "06" },
@@ -199,6 +200,76 @@ const ALL_STUDENTS = Object.entries(GROUP_ROSTERS).flatMap(
       promo: "Licence 3",
     })),
 );
+
+/** Notes PROGRES simulées (hors ligne) — LECTURE SEULE, jamais modifiées. */
+const LOCAL_GRADES = Object.freeze(
+  buildGrades(
+    ALL_STUDENTS.map((student) => ({
+      ...student,
+      department: "Département Informatique",
+    })),
+  ).map((grade) => Object.freeze(grade)),
+);
+
+/** Annuaire de la messagerie hiérarchique (miroir des comptes du backend). */
+export const MESSAGING_DIRECTORY = [
+  { matricule: "REC-2026-01", name: "Pr. Abdelkader Belkacem", role: "N3" },
+  { matricule: "FAC-2026-01", name: "Pr. Samira Boudiaf", role: "N2" },
+  { matricule: "DEPT-2026-01", name: "Pr. Karim Mansouri", role: "N1" },
+  ...TEACHERS.map((name, index) => ({
+    matricule: `ENS-2026-0${index + 1}`,
+    name,
+    role: "A2",
+  })),
+];
+
+const INITIAL_MESSAGES = [
+  {
+    id: "msg-seed-3",
+    senderMatricule: "DEPT-2026-01",
+    senderName: "Pr. Karim Mansouri",
+    senderRole: "N1",
+    recipientRole: "A2",
+    recipientMatricule: null,
+    recipientLabel: "Tous les enseignants",
+    subject: "Rappel : clôture des appels avant le 15 décembre",
+    body: "Chers collègues, merci de clôturer l'ensemble de vos appels de présence avant le 15 décembre afin de finaliser les statistiques d'assiduité du semestre.",
+    parentId: null,
+    attachment: null,
+    createdAt: "03 déc. 2026 · 08:45",
+    createdAtIso: "2026-12-03T08:45:00.000Z",
+  },
+  {
+    id: "msg-seed-2",
+    senderMatricule: "FAC-2026-01",
+    senderName: "Pr. Samira Boudiaf",
+    senderRole: "N2",
+    recipientRole: "N1",
+    recipientMatricule: "DEPT-2026-01",
+    recipientLabel: "Pr. Karim Mansouri (Chef de département)",
+    subject: "Consolidation des taux d'assiduité",
+    body: "Suite à la circulaire du Rectorat, merci de consolider les taux d'assiduité par module et de me signaler les groupes au-delà du seuil d'alerte.",
+    parentId: null,
+    attachment: null,
+    createdAt: "02 déc. 2026 · 14:10",
+    createdAtIso: "2026-12-02T14:10:00.000Z",
+  },
+  {
+    id: "msg-seed-1",
+    senderMatricule: "REC-2026-01",
+    senderName: "Pr. Abdelkader Belkacem",
+    senderRole: "N3",
+    recipientRole: "N2",
+    recipientMatricule: "FAC-2026-01",
+    recipientLabel: "Pr. Samira Boudiaf (Doyen)",
+    subject: "Circulaire — Bilan pédagogique du semestre 1",
+    body: "Madame la Doyenne, merci de me transmettre avant le 20 décembre le bilan consolidé d'assiduité et de réussite de la faculté (taux d'admission PROGRES, exclusions W3).",
+    parentId: null,
+    attachment: null,
+    createdAt: "02 déc. 2026 · 09:30",
+    createdAtIso: "2026-12-02T09:30:00.000Z",
+  },
+];
 
 const INITIAL_SESSIONS = [
   {
@@ -766,6 +837,7 @@ export function AppDataProvider({ children }) {
   const [qrSessions, setQrSessions] = useState({});
   const [liveAttendance, setLiveAttendance] = useState({});
   const [closedSessions, setClosedSessions] = useState({});
+  const [messages, setMessages] = useState(INITIAL_MESSAGES);
 
   useEffect(() => {
     let active = true;
@@ -795,17 +867,75 @@ export function AppDataProvider({ children }) {
     };
   }, []);
 
-  function pushNotification({ targetRoles, targetMatricule, title, message }) {
+  function pushNotification({
+    targetRoles,
+    targetMatricule,
+    recipientMatricule,
+    title,
+    message,
+  }) {
     const item = {
       id: nextId("notif"),
       targetRoles,
       targetMatricule: targetMatricule ?? null,
+      recipientMatricule: recipientMatricule ?? null,
       title,
       message,
       createdAt: nowTimestamp(),
       readBy: [],
     };
     setNotifications((current) => [item, ...current]);
+  }
+
+  /**
+   * Messagerie hors ligne : le message et sa pièce jointe (URL Blob locale)
+   * restent dans l'état partagé, visibles par le destinataire dans ce navigateur.
+   */
+  function sendLocalMessage({
+    sender,
+    recipientRole,
+    recipientMatricule,
+    recipientLabel,
+    subject,
+    body,
+    parentId,
+    file,
+  }) {
+    const now = new Date();
+    const message = {
+      id: nextId("msg"),
+      senderMatricule: sender.matricule,
+      senderName: sender.name,
+      senderRole: sender.role,
+      recipientRole,
+      recipientMatricule: recipientMatricule ?? null,
+      recipientLabel,
+      subject,
+      body,
+      parentId: parentId ?? null,
+      attachment: file
+        ? {
+            fileName: file.name,
+            mimeType: file.type,
+            size:
+              file.size >= 1024 * 1024
+                ? `${(file.size / (1024 * 1024)).toFixed(1).replace(".", ",")} Mo`
+                : `${Math.max(1, Math.round(file.size / 1024))} Ko`,
+            available: true,
+            localUrl: URL.createObjectURL(file),
+          }
+        : null,
+      createdAt: nowTimestamp(),
+      createdAtIso: now.toISOString(),
+    };
+    setMessages((current) => [message, ...current]);
+    pushNotification({
+      targetRoles: [recipientRole],
+      recipientMatricule: recipientMatricule ?? null,
+      title: `Nouveau message — ${sender.name}`,
+      message: `${subject}${file ? " (pièce jointe)" : ""}`,
+    });
+    return message;
   }
 
   function markNotificationsRead(role) {
@@ -2183,6 +2313,9 @@ export function AppDataProvider({ children }) {
     liveAttendance,
     closedSessions,
     allStudents: ALL_STUDENTS,
+    localGrades: LOCAL_GRADES,
+    messages,
+    sendLocalMessage,
     toggleRoomStatus,
     addGroupToLevel,
     addAcademicLevel,

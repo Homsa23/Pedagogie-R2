@@ -176,7 +176,7 @@ router.get("/exports/edt.ics", requireAuth, (req, res) => {
 router.get(
   "/exports/exclusions/:id.pdf",
   requireAuth,
-  requireRole("N1", "N2"),
+  requireRole("N1", "N2", "N3"),
   async (req, res, next) => {
     try {
       const exclusion = find(
@@ -270,7 +270,7 @@ router.get(
   },
 );
 
-router.get("/exports/exclusions.pdf", requireAuth, requireRole("N1", "N2"), (req, res) => {
+router.get("/exports/exclusions.pdf", requireAuth, requireRole("N1", "N2", "N3"), (req, res) => {
   const exclusions = filter("exclusions", (item) => item.status === "confirmed");
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader(

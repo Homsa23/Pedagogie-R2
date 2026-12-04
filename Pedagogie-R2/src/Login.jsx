@@ -88,6 +88,18 @@ export const MOCK_ACCOUNTS = [
       department: "Décanat — N2",
     },
   },
+  {
+    matricule: "REC-2026-01",
+    password: "demo1234",
+    shortLabel: "Recteur (N3)",
+    user: {
+      role: "N3",
+      profile: "Recteur",
+      name: "Pr. Abdelkader Belkacem",
+      institution: "Rectorat de l'Université",
+      department: "Rectorat de l'Université",
+    },
+  },
 ];
 
 const MOCK_DELAY_MS = 950;

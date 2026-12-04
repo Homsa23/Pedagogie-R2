@@ -109,6 +109,9 @@ export function PortalHeader({
     ) {
       return false;
     }
+    if (item.recipientMatricule && item.recipientMatricule !== user?.matricule) {
+      return false;
+    }
     return true;
   });
 
@@ -269,10 +272,34 @@ const GRID_COLS = {
   3: "grid-cols-3",
   4: "grid-cols-4",
   5: "grid-cols-5",
+  6: "grid-cols-6",
+};
+
+/* Classes complètes (non concaténées) pour que Tailwind les détecte. */
+const TAB_LAYOUT = {
+  // ≤ 5 onglets : grille sur mobile, ligne centrée dès 640 px.
+  standard: {
+    track: "sm:mx-auto sm:flex sm:w-fit sm:gap-1",
+    button:
+      "sm:flex-row sm:gap-2 sm:px-5 sm:py-2 sm:text-[13px] sm:tracking-normal",
+    label: "sm:[overflow-wrap:normal]",
+    shortOnly: "sm:hidden",
+    fullOnly: "hidden sm:inline",
+  },
+  // 6 onglets : grille pleine largeur jusqu'à 1024 px (libellés courts).
+  wide: {
+    track: "lg:mx-auto lg:flex lg:w-fit lg:gap-1",
+    button:
+      "sm:text-[11px] lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:text-[13px] lg:tracking-normal",
+    label: "lg:[overflow-wrap:normal]",
+    shortOnly: "lg:hidden",
+    fullOnly: "hidden lg:inline",
+  },
 };
 
 export function BottomTabBar({ tabs, activeTab, onSelect }) {
   const isCompact = tabs.length >= 5;
+  const layout = tabs.length >= 6 ? TAB_LAYOUT.wide : TAB_LAYOUT.standard;
 
   return (
     <nav
@@ -281,13 +308,14 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
     >
       <div className="mx-auto w-full max-w-[1440px] px-2 py-2 sm:px-6">
         <div
-          className={`grid rounded-xl border border-slate-200 bg-slate-50 p-1 sm:mx-auto sm:flex sm:w-fit sm:gap-1 ${
+          className={`grid rounded-xl border border-slate-200 bg-slate-50 p-1 ${layout.track} ${
             isCompact ? "gap-0.5" : "gap-1"
           } ${GRID_COLS[tabs.length] ?? "grid-cols-4"}`}
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
+            const hasShort = Boolean(tab.shortLabel) && tab.shortLabel !== tab.label;
 
             return (
               <button
@@ -295,7 +323,9 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                 type="button"
                 onClick={() => onSelect(tab.id)}
                 aria-current={isActive ? "page" : undefined}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white sm:flex-row sm:gap-2 sm:px-5 sm:py-2 sm:text-[13px] sm:tracking-normal ${
+                aria-label={hasShort ? tab.label : undefined}
+                title={tab.label}
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-white ${layout.button} ${
                   isCompact
                     ? "px-0.5 text-[10px] tracking-tight"
                     : "px-2 text-[11px]"
@@ -310,9 +340,24 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                   className="h-4 w-4"
                   strokeWidth={1.8}
                 />
-                <span className="max-w-full text-center [overflow-wrap:anywhere] sm:[overflow-wrap:normal]">
-                  {tab.label}
-                </span>
+                {hasShort ? (
+                  <>
+                    <span
+                      className={`max-w-full text-center [overflow-wrap:anywhere] ${layout.shortOnly}`}
+                    >
+                      {tab.shortLabel}
+                    </span>
+                    <span className={`text-center ${layout.fullOnly}`}>
+                      {tab.label}
+                    </span>
+                  </>
+                ) : (
+                  <span
+                    className={`max-w-full text-center [overflow-wrap:anywhere] ${layout.label}`}
+                  >
+                    {tab.label}
+                  </span>
+                )}
               </button>
             );
           })}

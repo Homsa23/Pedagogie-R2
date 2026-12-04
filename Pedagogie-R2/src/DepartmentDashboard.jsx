@@ -10,9 +10,11 @@ import {
   Coffee,
   Download,
   FileCheck,
+  GraduationCap,
   Layers,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   Pencil,
   Plus,
@@ -48,11 +50,15 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api } from "./services/api";
+import { MessagesTab } from "./Messaging";
+import { DepartmentGradesView } from "./ProgresGrades";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
-  { id: "salles", label: "Salles & Années", icon: Building2 },
+  { id: "salles", label: "Salles & Années", shortLabel: "Salles", icon: Building2 },
   { id: "demandes", label: "Demandes", icon: ClipboardCheck },
+  { id: "notes", label: "Notes PROGRES", shortLabel: "Notes", icon: GraduationCap },
+  { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 
@@ -2256,6 +2262,8 @@ export default function DepartmentDashboard({ user, onLogout }) {
         {activeTab === "edt" && <DepartmentEdtTab />}
         {activeTab === "salles" && <DepartmentSallesTab />}
         {activeTab === "demandes" && <DepartmentDemandesTab user={user} />}
+        {activeTab === "notes" && <DepartmentGradesView user={user} />}
+        {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && (
           <DepartmentProfileTab user={user} onLogout={onLogout} />
         )}

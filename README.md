@@ -77,6 +77,7 @@ Mot de passe unique : **`demo1234`**
 | A2 | `ENS-2026-01` | Dr. Amine Benali — Enseignant |
 | N1 | `DEPT-2026-01` | Pr. Karim Mansouri — Chef de département |
 | N2 | `FAC-2026-01` | Pr. Samira Boudiaf — Doyen |
+| N3 | `REC-2026-01` | Pr. Abdelkader Belkacem — Recteur (supervision, lecture seule) |
 
 > Astuce démonstration M3 : connectez-vous avec `202331045892` (Groupe 2),
 > onglet **Ressources**, puis cliquez sur **« Tester l'accès direct »**. L'API
@@ -93,7 +94,7 @@ Mot de passe unique : **`demo1234`**
 │       ├── i18n.jsx         # FR | AR | EN + RTL
 │       ├── AppData.jsx      # État métier + synchronisation API
 │       ├── Login.jsx        # Authentification (API + repli hors-ligne)
-│       └── *Dashboard.jsx   # A1, A2, N1, N2
+│       └── *Dashboard.jsx   # A1, A2, N1, N2, N3
 ├── backend/
 │   ├── src/
 │   │   ├── server.js        # Express, CORS, Swagger, erreurs
@@ -175,7 +176,7 @@ Les variables Firestore peuvent être injectées via l'environnement
 
 ### MVP
 
-- [x] Authentification JWT et **RBAC serveur** `A1`, `A2`, `N1`, `N2`.
+- [x] Authentification JWT et **RBAC serveur** `A1`, `A2`, `N1`, `N2`, `N3`.
 - [x] **M1 — EDT** : CRUD, contrôle conflits enseignant/salle/groupe (E-02),
       contrôle R13 (Salle S-10 en maintenance), publication et verrouillage
       (E-06), journal d'audit, notifications.
@@ -205,6 +206,13 @@ Les variables Firestore peuvent être injectées via l'environnement
       notification A1).
 - [x] **N1** : bouton de transmission PROGRES avec statut
       **« Transmis — Idempotent »** au rejeu.
+- [x] **Notes PROGRES en lecture seule** (`GET /api/progres/grades`, périmètre
+      par rôle ; toute écriture renvoie `405`) pour A1, A2, N1 et le Recteur.
+- [x] **Recteur (N3)** : supervision globale en lecture seule (toute écriture
+      refusée côté serveur, hormis la messagerie).
+- [x] **Messagerie hiérarchique** N3 → N2 → N1 → A2 avec pièces jointes
+      (PDF, DOC/DOCX, PPT/PPTX, JPG, PNG — 20 Mo), réponses vers le niveau
+      supérieur, notifications et fonctionnement hors ligne.
 - [x] Sélecteur **FR | AR | EN** avec passage automatique en **RTL** pour l'arabe.
 - [x] `docker-compose.yml`, `docs/database-schema.md` (ERD Mermaid), README.
 

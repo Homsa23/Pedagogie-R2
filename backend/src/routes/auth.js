@@ -46,7 +46,7 @@ router.get("/me", requireAuth, (req, res) => {
 });
 
 router.get("/users", requireAuth, (req, res) => {
-  if (!["N1", "N2"].includes(req.user.role)) {
+  if (!["N1", "N2", "N3"].includes(req.user.role)) {
     return res.status(403).json({ error: "Accès refusé." });
   }
   res.json(list("users").map(publicUser));

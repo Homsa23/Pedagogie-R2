@@ -7,6 +7,7 @@ import {
   Eye,
   FileCheck2,
   LogOut,
+  Mail,
   ShieldAlert,
   ShieldCheck,
   UserRound,
@@ -22,10 +23,12 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api } from "./services/api";
+import { MessagesTab } from "./Messaging";
 
 const DEAN_TABS = [
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
   { id: "supervision", label: "Supervision", icon: Eye },
+  { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 
@@ -515,6 +518,7 @@ export default function DeanDashboard({ user, onLogout }) {
       <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "exclusions" && <DeanExclusionsTab />}
         {activeTab === "supervision" && <DeanSupervisionTab />}
+        {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && (
           <DeanProfileTab user={user} onLogout={onLogout} />
         )}

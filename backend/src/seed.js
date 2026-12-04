@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
-import { list, replaceCollection } from "./db.js";
+import { find, insert, list, replaceCollection } from "./db.js";
+import { buildGrades } from "./progresGrades.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Référentiel PUI — R2 (jeu de démonstration)                                */
@@ -265,7 +266,107 @@ function buildStaff(passwordHash) {
       specialty: "Informatique",
       email: "samira.boudiaf@univ.dz",
     },
+    buildRector(passwordHash),
   ];
+}
+
+function buildRector(passwordHash) {
+  return {
+    id: "usr-REC-2026-01",
+    matricule: "REC-2026-01",
+    passwordHash,
+    role: "N3",
+    profile: "Recteur",
+    name: "Pr. Abdelkader Belkacem",
+    institution: "Rectorat de l'Université",
+    level: "Rectorat",
+    promo: "",
+    group: "",
+    department: "Rectorat de l'Université",
+    specialty: "",
+    email: "recteur@univ.dz",
+  };
+}
+
+function buildSeedMessages() {
+  const entries = [
+    {
+      id: "msg-seed-1",
+      senderMatricule: "REC-2026-01",
+      senderName: "Pr. Abdelkader Belkacem",
+      senderRole: "N3",
+      recipientRole: "N2",
+      recipientMatricule: "FAC-2026-01",
+      recipientLabel: "Pr. Samira Boudiaf (Doyen)",
+      subject: "Circulaire — Bilan pédagogique du semestre 1",
+      body: "Madame la Doyenne, merci de me transmettre avant le 20 décembre le bilan consolidé d'assiduité et de réussite de la faculté (taux d'admission PROGRES, exclusions W3).",
+      createdAtIso: "2026-12-02T09:30:00.000Z",
+      createdAt: "02 déc. 2026 · 09:30",
+    },
+    {
+      id: "msg-seed-2",
+      senderMatricule: "FAC-2026-01",
+      senderName: "Pr. Samira Boudiaf",
+      senderRole: "N2",
+      recipientRole: "N1",
+      recipientMatricule: "DEPT-2026-01",
+      recipientLabel: "Pr. Karim Mansouri (Chef de département)",
+      subject: "Consolidation des taux d'assiduité",
+      body: "Suite à la circulaire du Rectorat, merci de consolider les taux d'assiduité par module et de me signaler les groupes au-delà du seuil d'alerte.",
+      createdAtIso: "2026-12-02T14:10:00.000Z",
+      createdAt: "02 déc. 2026 · 14:10",
+    },
+    {
+      id: "msg-seed-3",
+      senderMatricule: "DEPT-2026-01",
+      senderName: "Pr. Karim Mansouri",
+      senderRole: "N1",
+      recipientRole: "A2",
+      recipientMatricule: null,
+      recipientLabel: "Tous les enseignants",
+      subject: "Rappel : clôture des appels avant le 15 décembre",
+      body: "Chers collègues, merci de clôturer l'ensemble de vos appels de présence avant le 15 décembre afin de finaliser les statistiques d'assiduité du semestre.",
+      createdAtIso: "2026-12-03T08:45:00.000Z",
+      createdAt: "03 déc. 2026 · 08:45",
+    },
+  ];
+  return entries.map((entry) => ({
+    parentId: null,
+    attachment: null,
+    readBy: [],
+    ...entry,
+  }));
+}
+
+/**
+ * Complète une base existante avec les données ajoutées après l'amorçage
+ * initial (compte Recteur N3, notes PROGRES, messagerie) sans rien écraser.
+ */
+export function ensureSeedExtensions() {
+  const added = [];
+
+  if (!find("users", (item) => item.matricule === "REC-2026-01")) {
+    insert("users", buildRector(bcrypt.hashSync(DEMO_PASSWORD, 10)));
+    added.push("compte Recteur (N3)");
+  }
+
+  if (list("grades").length === 0) {
+    const students = list("users").filter((item) => item.role === "A1");
+    replaceCollection("grades", buildGrades(students));
+    added.push(`${list("grades").length} notes PROGRES`);
+  }
+
+  if (!find("meta", (item) => item.key === "messagesSeeded")) {
+    const existingIds = new Set(list("messages").map((item) => item.id));
+    buildSeedMessages()
+      .filter((item) => !existingIds.has(item.id))
+      .reverse()
+      .forEach((item) => insert("messages", item));
+    insert("meta", { id: "meta-messages", key: "messagesSeeded", value: true });
+    added.push("messages de démonstration");
+  }
+
+  return added;
 }
 
 function buildAbsences() {
@@ -297,7 +398,10 @@ function buildAbsences() {
 export function seedData() {
   const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
 
-  replaceCollection("users", [...buildStudents(passwordHash), ...buildStaff(passwordHash)]);
+  const students = buildStudents(passwordHash);
+  replaceCollection("users", [...students, ...buildStaff(passwordHash)]);
+  replaceCollection("grades", buildGrades(students));
+  replaceCollection("messages", buildSeedMessages());
   replaceCollection("faculties", [
     { id: "fac-1", name: "Faculté des Sciences", dean: "Pr. Samira Boudiaf", code: "FAC-SCI" },
   ]);
@@ -477,6 +581,7 @@ export function seedData() {
     { id: "meta-edt", key: "edtStatus", value: "brouillon" },
     { id: "meta-threshold", key: "absenceThreshold", value: 3 },
     { id: "meta-seeded", key: "seededAt", value: new Date().toISOString() },
+    { id: "meta-messages", key: "messagesSeeded", value: true },
   ]);
 }
 
@@ -516,5 +621,11 @@ export const DEMO_ACCOUNTS = [
     password: DEMO_PASSWORD,
     role: "N2",
     label: "Doyen / Faculté (N2)",
+  },
+  {
+    matricule: "REC-2026-01",
+    password: DEMO_PASSWORD,
+    role: "N3",
+    label: "Recteur (N3)",
   },
 ];

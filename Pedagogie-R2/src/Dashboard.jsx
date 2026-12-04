@@ -54,12 +54,14 @@ import {
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api } from "./services/api";
+import { StudentGradesView } from "./ProgresGrades";
 
 const TABS = [
   { id: "home", label: "Accueil", icon: Home },
-  { id: "justificatifs", label: "Justificatifs", icon: FileCheck },
-  { id: "schedule", label: "Emploi du temps", icon: CalendarDays },
+  { id: "justificatifs", label: "Justificatifs", shortLabel: "Justifs", icon: FileCheck },
+  { id: "schedule", label: "Emploi du temps", shortLabel: "EDT", icon: CalendarDays },
   { id: "resources", label: "Ressources", icon: FolderOpen },
+  { id: "notes", label: "Mes notes", shortLabel: "Notes", icon: GraduationCap },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 
@@ -2407,6 +2409,8 @@ export default function Dashboard({ user, onLogout }) {
         )}
 
         {activeTab === "resources" && <StudentResources user={student} />}
+
+        {activeTab === "notes" && <StudentGradesView user={student} />}
 
         {activeTab === "profil" && (
           <StudentProfileTab user={student} onLogout={onLogout} />

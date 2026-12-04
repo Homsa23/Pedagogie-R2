@@ -15,6 +15,9 @@ function visibleNotifications(user) {
       ) {
         return false;
       }
+      if (item.recipientMatricule && item.recipientMatricule !== user.matricule) {
+        return false;
+      }
       return true;
     })
     .sort((a, b) =>
