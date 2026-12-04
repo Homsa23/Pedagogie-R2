@@ -9,7 +9,7 @@ import {
   update,
   UPLOAD_DIR,
 } from "../db.js";
-import { requireAuth, requireRole } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
   createNotification,
@@ -18,9 +18,12 @@ import {
   slotRangeLabel,
 } from "../helpers.js";
 import { issueQrToken, verifyQrToken, QR_TTL_SECONDS } from "../qr.js";
-import { upload } from "../upload.js";
+import { justificatifUpload } from "../upload.js";
 
 const router = express.Router();
+
+/** États depuis lesquels un justificatif peut être (re)déposé. */
+const JUSTIFIABLE_STATUSES = new Set(["non_justifiee", "refusee"]);
 
 function getSession(id) {
   return find("sessions", (item) => item.id === id);
@@ -129,7 +132,12 @@ router.post(
 
     // 1) Jeton signé valide et non expiré.
     const verified = verifyQrToken(token);
-    if (!verified.ok) return res.status(400).json({ error: verified.error });
+    if (!verified.ok) {
+      // 410 Gone pour un jeton expiré, 400 pour un jeton invalide/falsifié/révoqué.
+      return res
+        .status(verified.code === "EXPIRED" ? 410 : 400)
+        .json({ error: verified.error, code: verified.code });
+    }
 
     const session = getSession(verified.record.sessionId);
     if (!session) return res.status(404).json({ error: "Séance introuvable." });
@@ -219,6 +227,9 @@ router.get(
   (req, res) => {
     const session = getSession(req.params.sessionId);
     if (!session) return res.status(404).json({ error: "Séance introuvable." });
+    if (!teacherOwnsSession(req.user, session)) {
+      return res.status(403).json({ error: "Accès refusé à cette séance." });
+    }
     const attendance = getAttendance(session.id);
     const roster = rosterForGroup(session.group);
     const records = attendance?.records ?? {};
@@ -388,8 +399,17 @@ router.post(
 /*  Absences & justificatifs (W2)                                             */
 /* -------------------------------------------------------------------------- */
 
-router.get("/absences", requireAuth, (req, res) => {
+router.get("/absences", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   let items = list("absences");
+  if (req.user.role === "A2") {
+    // Un enseignant ne voit que les absences de ses propres séances.
+    const owned = new Set(
+      list("sessions")
+        .filter((session) => session.teacher === req.user.name)
+        .map((session) => `${session.module}::${session.group}`),
+    );
+    items = items.filter((item) => owned.has(`${item.module}::${item.group}`));
+  }
   if (req.user.role === "A1") {
     items = items.filter(
       (item) => item.studentMatricule === req.user.matricule,
@@ -404,7 +424,7 @@ router.get("/absences", requireAuth, (req, res) => {
   res.json(items);
 });
 
-router.get("/absences/stats/:matricule", requireAuth, (req, res) => {
+router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   if (
     req.user.role === "A1" &&
     req.user.matricule !== req.params.matricule
@@ -444,19 +464,33 @@ router.post(
   "/absences/:id/justificatif",
   requireAuth,
   requireRole("A1"),
-  upload.single("file"),
-  (req, res) => {
+  // Propriété et état vérifiés AVANT l'écriture du fichier sur disque.
+  (req, res, next) => {
     const absence = find("absences", (item) => item.id === req.params.id);
     if (!absence) return res.status(404).json({ error: "Absence introuvable." });
     if (absence.studentMatricule !== req.user.matricule) {
-      return res.status(403).json({ error: "Accès refusé à cette absence." });
+      recordAudit({
+        req,
+        action: "JUSTIFICATIF_DENIED",
+        target: absence.id,
+        detail: `Dépôt refusé : l'absence appartient à un autre étudiant (${absence.studentMatricule}).`,
+      });
+      return res.status(403).json({ error: "Accès refusé : cette absence ne vous appartient pas." });
     }
-    if (!req.file) {
-      return res.status(400).json({ error: "Justificatif (fichier) requis." });
+    if (!JUSTIFIABLE_STATUSES.has(absence.status)) {
+      return res.status(409).json({
+        error:
+          absence.status === "en_attente"
+            ? "Un justificatif est déjà en cours d'examen pour cette absence."
+            : "Cette absence est déjà justifiée.",
+      });
     }
-    if (req.file.size > 20 * 1024 * 1024) {
-      return res.status(413).json({ error: "Fichier trop volumineux : 20 Mo maximum." });
-    }
+    req.absence = absence;
+    return next();
+  },
+  justificatifUpload.single("file", { required: true }),
+  (req, res) => {
+    const absence = req.absence;
     const now = new Date();
     const updated = update("absences", absence.id, {
       status: "en_attente",
@@ -481,7 +515,7 @@ router.post(
       req,
       action: "JUSTIFICATIF_SUBMIT",
       target: absence.id,
-      detail: `Dépôt d'un justificatif pour ${absence.module}.`,
+      detail: `Dépôt d'un justificatif pour ${absence.module} (${req.file.originalname}, ${normalizeSize(req.file.size)}).`,
     });
     res.status(201).json(updated);
   },
@@ -498,7 +532,17 @@ router.post(
     if (!["accept", "reject"].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide." });
     }
+    if (absence.status !== "en_attente") {
+      return res.status(409).json({
+        error: "Aucun justificatif en attente d'examen pour cette absence.",
+      });
+    }
     const reason = String(req.body?.reason ?? "").trim();
+    if (decision === "reject" && reason.length < 4) {
+      return res
+        .status(400)
+        .json({ error: "Motif de refus obligatoire (au moins 4 caractères)." });
+    }
     const now = new Date();
     const updated = update("absences", absence.id, {
       status: decision === "accept" ? "justifiee" : "refusee",
@@ -525,7 +569,8 @@ router.post(
       req,
       action: "JUSTIFICATIF_REVIEW",
       target: absence.id,
-      detail: `Justificatif ${decision === "accept" ? "accepté" : "refusé"} pour ${absence.studentName}.`,
+      detail: `Justificatif ${decision === "accept" ? "accepté" : "refusé"} pour ${absence.studentName} (${absence.module})${reason ? ` — motif : ${reason}` : ""}.`,
+      meta: { decision, reason: reason || null },
     });
     res.json(updated);
   },
@@ -534,6 +579,8 @@ router.post(
 router.get(
   "/absences/:id/justificatif/download",
   requireAuth,
+  // Pièces sensibles (médicales) : l'étudiant concerné, le N1 qui instruit, le N2.
+  requireRole("A1", "N1", "N2"),
   (req, res) => {
     const absence = find("absences", (item) => item.id === req.params.id);
     if (!absence) return res.status(404).json({ error: "Absence introuvable." });
@@ -547,7 +594,7 @@ router.get(
     if (!stored) {
       return res.status(404).json({ error: "Aucun fichier justificatif." });
     }
-    const filePath = path.join(UPLOAD_DIR, stored);
+    const filePath = path.join(UPLOAD_DIR, path.basename(stored));
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: "Fichier introuvable." });
     }

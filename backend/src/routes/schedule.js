@@ -7,7 +7,7 @@ import {
   remove,
   update,
 } from "../db.js";
-import { requireAuth, requireRole } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
   createNotification,
@@ -54,16 +54,17 @@ function visibleSessions(user, query) {
   return items;
 }
 
-router.get("/sessions", requireAuth, (req, res) => {
+router.get("/sessions", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json(visibleSessions(req.user, req.query));
 });
 
-router.get("/sessions/:id", requireAuth, (req, res) => {
+router.get("/sessions/:id", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const session = find("sessions", (item) => item.id === req.params.id);
   if (!session) return res.status(404).json({ error: "Séance introuvable." });
   if (
     req.user.role === "A1" &&
-    (session.promo !== req.user.promo || session.group !== req.user.group)
+    (session.promo !== req.user.promo ||
+      (session.group !== req.user.group && session.group !== "Tous les groupes"))
   ) {
     return res.status(403).json({ error: "Accès refusé à cette séance." });
   }
@@ -257,7 +258,7 @@ router.post("/sessions/publish", requireAuth, requireRole("N1"), (req, res) => {
   res.json({ ok: true, level: { ...level, status: "publie" } });
 });
 
-router.get("/sessions/meta/status", requireAuth, (_req, res) => {
+router.get("/sessions/meta/status", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
   res.json({
     edtStatus: metaValue("edtStatus", "brouillon"),
     publishedAt: metaValue("edtPublishedAt", null),
@@ -269,7 +270,7 @@ router.get("/sessions/meta/status", requireAuth, (_req, res) => {
   });
 });
 
-router.get("/levels", requireAuth, (_req, res) => {
+router.get("/levels", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
   res.json(list("levels"));
 });
 
@@ -320,7 +321,7 @@ router.post(
   },
 );
 
-router.get("/rooms", requireAuth, (_req, res) => {
+router.get("/rooms", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
   res.json(list("rooms"));
 });
 
@@ -346,7 +347,7 @@ router.patch("/rooms/:code", requireAuth, requireRole("N1"), (req, res) => {
   res.json(updated);
 });
 
-router.get("/modules", requireAuth, (_req, res) => {
+router.get("/modules", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
   res.json(list("modules"));
 });
 

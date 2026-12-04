@@ -2,7 +2,7 @@ import express from "express";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import { find, filter, list } from "../db.js";
-import { requireAuth, requireRole } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import { dayLabel, frDate, slotRangeLabel } from "../helpers.js";
 
@@ -42,7 +42,7 @@ function scopedSessions(req) {
   );
 }
 
-router.get("/exports/edt.pdf", requireAuth, (req, res) => {
+router.get("/exports/edt.pdf", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const sessions = scopedSessions(req);
   const scopeLabel =
     req.user.role === "A1"
@@ -132,7 +132,7 @@ function icsDateTime(day, slot, end = false) {
   return `${date}T${time.replace(":", "")}00`;
 }
 
-router.get("/exports/edt.ics", requireAuth, (req, res) => {
+router.get("/exports/edt.ics", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const sessions = scopedSessions(req);
   const lines = [
     "BEGIN:VCALENDAR",

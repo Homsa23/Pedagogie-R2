@@ -52,6 +52,7 @@ import {
 import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import { DepartmentGradesView } from "./ProgresGrades";
+import AuditJournal from "./AuditJournal";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
@@ -2196,6 +2197,8 @@ function DepartmentProfileTab({ user, onLogout }) {
           Idempotency-Key : {idempotencyKey}
         </p>
       </section>
+
+      <AuditJournal />
 
       <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <p className="text-xs text-slate-600">

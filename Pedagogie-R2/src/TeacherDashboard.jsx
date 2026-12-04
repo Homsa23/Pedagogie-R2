@@ -75,15 +75,17 @@ const ANNOUNCEMENT_CATEGORIES = [
   "Autre",
 ];
 const RESOURCE_TYPES = ["PDF", "PPT", "Vidéo", "TD", "Annales", "Bibliographie"];
-const ALLOWED_FILE_EXTENSIONS = [
-  "pdf",
-  "ppt",
-  "pptx",
-  "mp4",
-  "mov",
-  "doc",
-  "docx",
-];
+/* Validation M3 côté client — miroir de backend/src/upload.js (resourceUpload). */
+const RESOURCE_FILE_TYPES = {
+  pdf: ["application/pdf"],
+  ppt: ["application/vnd.ms-powerpoint"],
+  pptx: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  doc: ["application/msword"],
+  docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  mp4: ["video/mp4"],
+  mov: ["video/quicktime"],
+};
+const ALLOWED_FILE_EXTENSIONS = Object.keys(RESOURCE_FILE_TYPES);
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
 
@@ -176,7 +178,16 @@ function validateResourceFile(file) {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
 
   if (!ALLOWED_FILE_EXTENSIONS.includes(extension)) {
-    return "Format non autorisé. Formats acceptés : PDF, PPT, DOC, MP4, MOV.";
+    return "Format non autorisé. Formats acceptés : PDF, PPT, PPTX, DOC, DOCX, MP4, MOV.";
+  }
+
+  // Type MIME annoncé par le navigateur (vide sur certains systèmes : le serveur tranche).
+  if (file.type && !RESOURCE_FILE_TYPES[extension].includes(file.type)) {
+    return "Type de fichier incohérent avec son extension. Formats acceptés : PDF, PPT, PPTX, DOC, DOCX, MP4, MOV.";
+  }
+
+  if (file.size === 0) {
+    return "Fichier vide refusé (0 octet).";
   }
 
   if (file.size > MAX_FILE_SIZE) {

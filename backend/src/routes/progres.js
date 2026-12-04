@@ -1,8 +1,9 @@
 import express from "express";
-import { find, filter, insert, list, update } from "../db.js";
+import { filter, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import { frTimestamp } from "../helpers.js";
+import { readIdempotencyKey, runIdempotent } from "../idempotency.js";
 
 const router = express.Router();
 
@@ -102,25 +103,21 @@ router.post(
   requireAuth,
   requireRole("N1"),
   (req, res) => {
-    const key = req.get("Idempotency-Key") || req.body?.idempotencyKey;
-    if (!key) {
-      return res
-        .status(400)
-        .json({ error: "En-tête Idempotency-Key requis." });
-    }
+    const { idempotencyKey: _ignored, ...payload } = req.body ?? {};
+    return runIdempotent({
+      req,
+      res,
+      scope: "progres-transmission",
+      actor: req.user.matricule,
+      payload,
+      replayLabel: "Transmis — Idempotent",
+      handler: () => transmitToProgres(req),
+    });
+  },
+);
 
-    const existing = find(
-      "idempotency",
-      (item) => item.key === key && item.scope === "progres-transmission",
-    );
-    if (existing) {
-      return res.json({
-        ...existing.response,
-        idempotent: true,
-        status: "Transmis — Idempotent",
-      });
-    }
-
+function transmitToProgres(req) {
+    const key = readIdempotencyKey(req);
     const confirmed = filter(
       "exclusions",
       (item) => item.status === "confirmed",
@@ -136,7 +133,7 @@ router.post(
     const response = {
       status: "Transmis",
       idempotent: false,
-      transmissionId: `TR-${Date.now().toString(36).toUpperCase()}`,
+      transmissionId: `TR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
       count: pending.length,
       total: confirmed.length,
       transmittedAt: frTimestamp(),
@@ -146,12 +143,6 @@ router.post(
           : "Aucune nouvelle décision à transmettre (déjà synchronisé).",
     };
 
-    insert("idempotency", {
-      key,
-      scope: "progres-transmission",
-      response,
-      createdAt: new Date().toISOString(),
-    });
     insert("transmissions", {
       id: response.transmissionId,
       key,
@@ -176,8 +167,7 @@ router.post(
       meta: { idempotencyKey: key },
     });
 
-    res.status(201).json(response);
-  },
-);
+    return { status: 201, body: response };
+}
 
 export default router;

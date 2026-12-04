@@ -5,6 +5,7 @@ import { initStore, store } from "./db.js";
 import { ensureSeedExtensions, seedIfEmpty } from "./seed.js";
 import { verifyToken } from "./auth.js";
 import { mountSwagger } from "./swagger.js";
+import { multerErrorHandler } from "./upload.js";
 import authRoutes from "./routes/auth.js";
 import scheduleRoutes from "./routes/schedule.js";
 import attendanceRoutes from "./routes/attendance.js";
@@ -52,7 +53,18 @@ function rectorReadOnly(req, res, next) {
   });
 }
 
-async function start() {
+/** En-têtes de sécurité de base (sans dépendance externe). */
+function securityHeaders(_req, res, next) {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-site",
+  });
+  next();
+}
+
+export async function createApp() {
   await initStore();
   const seeded = seedIfEmpty();
   if (seeded) console.log("[seed] Base vide : jeu de démonstration créé.");
@@ -73,12 +85,16 @@ async function start() {
         if (!origin || origins.includes("*") || origins.includes(origin)) {
           return callback(null, true);
         }
-        return callback(null, true);
+        // En développement (téléphone sur le LAN, proxy Vite), toute origine
+        // est tolérée ; en production seule la liste FRONTEND_ORIGIN passe.
+        return callback(null, process.env.NODE_ENV !== "production");
       },
       credentials: true,
       exposedHeaders: ["Content-Disposition"],
     }),
   );
+  app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true }));
 
@@ -121,18 +137,24 @@ async function start() {
     res.status(404).json({ error: `Route inconnue : ${req.method} ${req.path}` });
   });
 
+  // Erreurs de téléversement → JSON 400/413 en français.
+  app.use(multerErrorHandler);
   app.use((error, _req, res, _next) => {
-    if (error?.code === "LIMIT_FILE_SIZE") {
-      return res
-        .status(413)
-        .json({ error: "Fichier trop volumineux : 20 Mo maximum." });
+    if (error?.type === "entity.parse.failed") {
+      return res.status(400).json({ error: "Corps JSON invalide." });
+    }
+    if (error?.type === "entity.too.large") {
+      return res.status(413).json({ error: "Requête trop volumineuse." });
     }
     console.error("[api]", error);
-    return res
-      .status(500)
-      .json({ error: error?.message || "Erreur interne du serveur." });
+    return res.status(500).json({ error: "Erreur interne du serveur." });
   });
 
+  return { app, seeded };
+}
+
+async function start() {
+  const { app } = await createApp();
   app.listen(PORT, () => {
     console.log("");
     console.log("  PUI — R2 Pédagogie · API");
@@ -144,7 +166,10 @@ async function start() {
   });
 }
 
-start().catch((error) => {
-  console.error("[fatal]", error);
-  process.exit(1);
-});
+// Démarrage automatique sauf import par la suite de tests (node --test).
+if (process.env.PUI_NO_LISTEN !== "1") {
+  start().catch((error) => {
+    console.error("[fatal]", error);
+    process.exit(1);
+  });
+}

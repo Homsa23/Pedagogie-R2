@@ -6,7 +6,7 @@ import {
   list,
   update,
 } from "../db.js";
-import { requireAuth, requireRole } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
   createNotification,
@@ -23,7 +23,7 @@ const router = express.Router();
 /*  Annonces (A2 → A1)                                                        */
 /* -------------------------------------------------------------------------- */
 
-router.get("/announcements", requireAuth, (req, res) => {
+router.get("/announcements", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   let items = list("announcements");
   if (req.user.role === "A1") {
     items = items.filter(
@@ -73,10 +73,15 @@ router.post(
 /*  Rattrapages (W4)                                                          */
 /* -------------------------------------------------------------------------- */
 
-router.get("/makeups", requireAuth, (req, res) => {
+router.get("/makeups", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   let items = list("makeups");
   if (req.user.role === "A1") {
-    items = items.filter((item) => item.group === req.user.group);
+    items = items.filter(
+      (item) => item.group === req.user.group && item.status === "approved",
+    );
+  }
+  if (req.user.role === "A2") {
+    items = items.filter((item) => item.teacher === req.user.name);
   }
   res.json(items);
 });
@@ -88,12 +93,21 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
       .status(400)
       .json({ error: "Module, groupe, date et créneau requis." });
   }
+  if (!find("modules", (item) => item.name === body.module)) {
+    return res.status(400).json({ error: "Module inconnu." });
+  }
+  if (body.teacher && body.teacher !== req.user.name) {
+    return res.status(403).json({
+      error: "Accès refusé : un enseignant ne peut demander un rattrapage que pour lui-même.",
+    });
+  }
   const request = insert("makeups", {
     module: body.module,
     type: body.type ?? "TD",
     promo: body.promo ?? "Licence 3",
     group: body.group,
-    teacher: body.teacher ?? req.user.name,
+    // Toujours l'enseignant authentifié : impossible d'agir au nom d'un collègue.
+    teacher: req.user.name,
     room: body.room ?? "Salle B-04",
     day: body.day ?? "mardi",
     date: body.date,
@@ -127,12 +141,17 @@ router.post(
     if (!request) {
       return res.status(404).json({ error: "Demande introuvable." });
     }
+    if (request.status !== "pending") {
+      return res.status(409).json({ error: "Cette demande de rattrapage a déjà été traitée." });
+    }
     const decision = req.body?.decision;
     if (!["approve", "reject"].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide." });
     }
 
     let session = null;
+    // Affectation de salle par N1 (optionnelle) : sinon la salle proposée.
+    const room = String(req.body?.room ?? "").trim() || request.room;
     if (decision === "approve") {
       const check = validateSessionCandidate(
         {
@@ -143,12 +162,24 @@ router.post(
           promo: request.promo,
           group: request.group,
           teacher: request.teacher,
-          room: request.room,
+          room,
         },
         list("sessions"),
         list("rooms"),
       );
-      if (!check.ok) return res.status(409).json({ error: check.error });
+      if (!check.ok) {
+        const noRoom = /^(Conflit salle|Refus R13|Salle introuvable)/.test(check.error);
+        recordAudit({
+          req,
+          action: noRoom ? "MAKEUP_NO_ROOM" : "MAKEUP_CONFLICT",
+          target: request.id,
+          detail: `${noRoom ? "Aucune salle disponible" : "Conflit de planification"} pour le rattrapage ${request.module} (${request.group}) — ${check.error}`,
+          meta: { room },
+        });
+        return res
+          .status(409)
+          .json({ error: check.error, code: noRoom ? "NO_ROOM" : "CONFLICT" });
+      }
       session = insert("sessions", {
         day: request.day,
         slot: request.slot,
@@ -156,7 +187,7 @@ router.post(
         type: request.type,
         promo: request.promo,
         group: request.group,
-        room: request.room,
+        room,
         teacher: request.teacher,
         status: "rattrapage",
       });
@@ -164,8 +195,10 @@ router.post(
 
     const updated = update("makeups", request.id, {
       status: decision === "approve" ? "approved" : "rejected",
+      room: decision === "approve" ? room : request.room,
       reviewedAt: frTimestamp(),
       reviewedBy: req.user.name,
+      reviewNote: String(req.body?.note ?? "").trim(),
     });
 
     createNotification({
@@ -181,9 +214,13 @@ router.post(
     });
     recordAudit({
       req,
-      action: "MAKEUP_REVIEW",
+      action: decision === "approve" ? "MAKEUP_APPROVE" : "MAKEUP_REJECT",
       target: request.id,
-      detail: `Rattrapage ${decision === "approve" ? "validé" : "refusé"} pour ${request.module} (${request.group}).`,
+      detail:
+        decision === "approve"
+          ? `Rattrapage validé pour ${request.module} (${request.group}) — salle affectée : ${room}.`
+          : `Rattrapage refusé pour ${request.module} (${request.group}).`,
+      meta: { decision, room: decision === "approve" ? room : null, sessionId: session?.id ?? null },
     });
     res.json({ ...updated, session });
   },
@@ -193,7 +230,7 @@ router.post(
 /*  Exclusions (W3)                                                           */
 /* -------------------------------------------------------------------------- */
 
-router.get("/exclusions", requireAuth, (req, res) => {
+router.get("/exclusions", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   let items = list("exclusions");
   if (req.user.role === "A1") {
     items = items.filter(
@@ -216,8 +253,23 @@ router.post(
     }
     const student = find(
       "users",
-      (item) => item.matricule === body.studentMatricule,
+      (item) => item.matricule === body.studentMatricule && item.role === "A1",
     );
+    if (!student) {
+      return res.status(404).json({ error: "Étudiant introuvable." });
+    }
+    const duplicate = find(
+      "exclusions",
+      (item) =>
+        item.studentMatricule === body.studentMatricule &&
+        item.module === body.module &&
+        ["proposed_n2", "confirmed"].includes(item.status),
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        error: "Une procédure d'exclusion est déjà en cours ou confirmée pour cet étudiant et ce module.",
+      });
+    }
     const moduleMeta = find("modules", (item) => item.name === body.module);
     const absenceCount = Number(body.absenceCount ?? 0);
     const absenceRate = moduleMeta
@@ -225,8 +277,8 @@ router.post(
       : 0;
     const exclusion = insert("exclusions", {
       studentMatricule: body.studentMatricule,
-      studentName: student?.name ?? body.studentName ?? "Étudiant",
-      group: body.group ?? student?.group ?? "",
+      studentName: student.name,
+      group: student.group,
       module: body.module,
       absenceCount,
       absenceRate,
@@ -265,6 +317,9 @@ router.post(
     if (!exclusion) {
       return res.status(404).json({ error: "Exclusion introuvable." });
     }
+    if (exclusion.status !== "proposed_n2") {
+      return res.status(409).json({ error: "Cette proposition d'exclusion a déjà été tranchée." });
+    }
     const decision = req.body?.decision;
     if (!["confirm", "reject"].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide." });
@@ -291,9 +346,10 @@ router.post(
     });
     recordAudit({
       req,
-      action: "EXCLUSION_DECIDE",
+      action: decision === "confirm" ? "EXCLUSION_CONFIRM" : "EXCLUSION_REJECT",
       target: exclusion.id,
-      detail: `Exclusion ${decision === "confirm" ? "confirmée" : "rejetée"} pour ${exclusion.studentName}.`,
+      detail: `Exclusion ${decision === "confirm" ? "confirmée" : "rejetée"} pour ${exclusion.studentName} (${exclusion.module})${note ? ` — ${note}` : ""}.`,
+      meta: { decision, verificationCode: exclusion.verificationCode },
     });
     res.json(updated);
   },

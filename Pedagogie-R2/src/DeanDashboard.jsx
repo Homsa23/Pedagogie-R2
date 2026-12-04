@@ -24,6 +24,7 @@ import {
 } from "./PortalShared";
 import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
+import AuditJournal from "./AuditJournal";
 
 const DEAN_TABS = [
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
@@ -416,6 +417,8 @@ function DeanSupervisionTab() {
           </ul>
         </section>
       </div>
+
+      <AuditJournal />
     </>
   );
 }

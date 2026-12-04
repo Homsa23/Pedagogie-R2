@@ -1475,11 +1475,9 @@ function StudentJustificatifsTab({ student }) {
       return;
     }
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-    if (!["pdf", "jpg", "jpeg", "png"].includes(ext)) {
-      setFeedback({
-        tone: "error",
-        text: "Format non accepté. Utilisez PDF, JPG ou PNG.",
-      });
+    const fileProblem = validateJustificatifFile(file);
+    if (fileProblem) {
+      setFeedback({ tone: "error", text: fileProblem });
       return;
     }
 
@@ -1845,7 +1843,115 @@ function StudentJustificatifsTab({ student }) {
   );
 }
 
-function StudentResources({ user }) {
+/* Validation W2 côté client — miroir de backend/src/upload.js (justificatifUpload). */
+const JUSTIFICATIF_MAX_BYTES = 10 * 1024 * 1024;
+const JUSTIFICATIF_TYPES = {
+  pdf: ["application/pdf"],
+  jpg: ["image/jpeg"],
+  jpeg: ["image/jpeg"],
+  png: ["image/png"],
+};
+
+function validateJustificatifFile(file) {
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const mimes = JUSTIFICATIF_TYPES[ext];
+  if (!mimes || (file.type && !mimes.includes(file.type))) {
+    return "Format non accepté. Formats autorisés : PDF, JPG, JPEG, PNG.";
+  }
+  if (file.size === 0) return "Fichier vide refusé (0 octet).";
+  if (file.size > JUSTIFICATIF_MAX_BYTES) {
+    return "Fichier trop volumineux : 10 Mo maximum pour un justificatif.";
+  }
+  return "";
+}
+
+/** Identifiant de ressource transmis par lien direct (?resource=<id>). */
+function readResourceDeepLink() {
+  if (typeof window === "undefined") return "";
+  const id = new URLSearchParams(window.location.search).get("resource") ?? "";
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : "";
+}
+
+function ResourceDeepLinkNotice({ resourceId, onDismiss }) {
+  const [state, setState] = useState({ loading: true });
+
+  useEffect(() => {
+    let cancelled = false;
+    api.resources.checkAccess(resourceId).then((result) => {
+      if (!cancelled) setState({ loading: false, ...result });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [resourceId]);
+
+  function dismiss() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("resource");
+    window.history.replaceState(null, "", url.toString());
+    onDismiss();
+  }
+
+  return (
+    <section
+      aria-live="polite"
+      aria-labelledby="m3-deeplink-title"
+      className={`mt-4 rounded-xl border p-4 sm:p-5 ${
+        state.loading
+          ? "border-slate-200 bg-white"
+          : state.ok
+            ? "border-[#BBF7D0] bg-[#F0FDF4]"
+            : "border-[#FECACA] bg-[#FEF2F2]"
+      }`}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2
+            id="m3-deeplink-title"
+            className={`inline-flex items-center gap-2 text-sm font-semibold ${
+              state.loading ? "text-night" : state.ok ? "text-[#166534]" : "text-[#991B1B]"
+            }`}
+          >
+            <ShieldAlert aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+            {state.loading
+              ? "Vérification du lien direct…"
+              : state.ok
+                ? "Accès autorisé"
+                : state.status === 403
+                  ? "403 Accès refusé"
+                  : `Lien inaccessible (HTTP ${state.status || "—"})`}
+          </h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+            Ressource <span className="font-mono text-[11px]">{resourceId}</span>
+            {state.loading ? "" : ` — ${state.message}`}
+          </p>
+          {!state.loading && state.status === 403 && (
+            <p className="mt-1 text-xs text-slate-600">
+              Le serveur a vérifié votre promotion et votre groupe : cette
+              tentative est consignée dans le journal d'audit.
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {state.ok && (
+            <button
+              type="button"
+              onClick={() => api.resources.download(resourceId, `${resourceId}.pdf`)}
+              className={secondaryButtonClasses}
+            >
+              Télécharger
+            </button>
+          )}
+          <button type="button" onClick={dismiss} className={secondaryButtonClasses}>
+            Fermer
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) {
   const { resources } = useAppData();
   const [selectedModule, setSelectedModule] = useState("Tous les modules");
   const [accessError, setAccessError] = useState("");
@@ -1899,6 +2005,10 @@ function StudentResources({ user }) {
           aux étudiants inscrits dans le groupe ciblé.
         </p>
       </div>
+
+      {deepLinkId && (
+        <ResourceDeepLinkNotice resourceId={deepLinkId} onDismiss={onDeepLinkDone} />
+      )}
 
       <section
         aria-labelledby="m3-access-test-title"
@@ -2191,7 +2301,10 @@ export default function Dashboard({ user, onLogout }) {
     absenceThreshold,
     getStudentModuleStats,
   } = useAppData();
-  const [activeTab, setActiveTab] = useState("home");
+  const [resourceDeepLink, setResourceDeepLink] = useState(readResourceDeepLink);
+  const [activeTab, setActiveTab] = useState(() =>
+    readResourceDeepLink() ? "resources" : "home",
+  );
   const [view, setView] = useState("week");
   const [exportNotice, setExportNotice] = useState("");
 
@@ -2408,7 +2521,13 @@ export default function Dashboard({ user, onLogout }) {
           <StudentJustificatifsTab student={student} />
         )}
 
-        {activeTab === "resources" && <StudentResources user={student} />}
+        {activeTab === "resources" && (
+          <StudentResources
+            user={student}
+            deepLinkId={resourceDeepLink}
+            onDeepLinkDone={() => setResourceDeepLink("")}
+          />
+        )}
 
         {activeTab === "notes" && <StudentGradesView user={student} />}
 

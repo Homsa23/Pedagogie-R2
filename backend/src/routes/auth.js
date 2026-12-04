@@ -1,13 +1,17 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import { find, list } from "../db.js";
-import { publicUser, requireAuth, signToken } from "../auth.js";
+import { publicUser, requireAuth, requireRole, signToken, ALL_ROLES, SUPERVISION_ROLES } from "../auth.js";
 import { DEMO_ACCOUNTS } from "../seed.js";
 import { recordAudit } from "../audit.js";
 
 const router = express.Router();
 
 router.get("/demo-accounts", (_req, res) => {
+  // Liste publique des comptes de démonstration : désactivée en production.
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_ACCOUNTS !== "true") {
+    return res.status(404).json({ error: "Route inconnue." });
+  }
   res.json(DEMO_ACCOUNTS);
 });
 
@@ -41,14 +45,11 @@ router.post("/login", (req, res) => {
   });
 });
 
-router.get("/me", requireAuth, (req, res) => {
+router.get("/me", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-router.get("/users", requireAuth, (req, res) => {
-  if (!["N1", "N2", "N3"].includes(req.user.role)) {
-    return res.status(403).json({ error: "Accès refusé." });
-  }
+router.get("/users", requireAuth, requireRole(...SUPERVISION_ROLES), (req, res) => {
   res.json(list("users").map(publicUser));
 });
 

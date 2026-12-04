@@ -1,18 +1,28 @@
 import express from "express";
-import { find, insert, list } from "../db.js";
+import crypto from "node:crypto";
+import { list } from "../db.js";
+import { runIdempotent } from "../idempotency.js";
 
 const router = express.Router();
 
-const MOCK_KEY = "pui-r2-mock-key";
+// Simulateurs des systèmes externes (R13, PROGRES). L'accès exige la clé
+// d'API partagée, transmise uniquement par en-tête (jamais dans l'URL).
+const MOCK_KEY = process.env.MOCK_API_KEY || "pui-r2-mock-key";
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
 
 function authorized(req, res) {
-  const provided =
-    req.get("X-Mock-Api-Key") ||
-    req.get("x-api-key") ||
-    req.query.apiKey ||
-    MOCK_KEY;
+  const provided = req.get("X-Mock-Api-Key") || req.get("x-api-key");
   if (!provided) {
-    res.status(401).json({ error: "Clé API mock requise." });
+    res.status(401).json({ error: "Clé API mock requise (en-tête X-Mock-Api-Key)." });
+    return false;
+  }
+  if (!safeEqual(provided, MOCK_KEY)) {
+    res.status(403).json({ error: "Clé API mock invalide." });
     return false;
   }
   return true;
@@ -63,54 +73,41 @@ router.get("/progres/groupes", (req, res) => {
 });
 
 /**
- * Simulateur PROGRES — réception d'une absence.
+ * Simulateur PROGRES — réception d'une absence finalisée.
  * POST /mock/progres/absences (idempotent via Idempotency-Key).
  */
 router.post("/progres/absences", (req, res) => {
   if (!authorized(req, res)) return;
-  const key = req.get("Idempotency-Key");
-  if (!key) {
-    return res.status(400).json({ error: "En-tête Idempotency-Key requis." });
-  }
-  const existing = find(
-    "idempotency",
-    (item) => item.key === key && item.scope === "mock-progres-absences",
-  );
-  if (existing) {
-    return res.json({
-      ...existing.response,
-      idempotent: true,
-      message: "Absence déjà reçue — rejeu idempotent ignoré.",
-    });
-  }
-
   const body = req.body ?? {};
   if (!body.matricule || !body.module || !body.date) {
     return res
       .status(400)
       .json({ error: "matricule, module et date sont requis." });
   }
-
-  const response = {
-    received: true,
-    idempotent: false,
-    reference: `PROGRES-ABS-${Date.now().toString(36).toUpperCase()}`,
-    matricule: body.matricule,
-    module: body.module,
-    date: body.date,
+  const payload = {
+    matricule: String(body.matricule),
+    module: String(body.module),
+    date: String(body.date),
     justified: Boolean(body.justified),
-    message: "Absence transmise à PROGRES.",
-    receivedAt: new Date().toISOString(),
   };
-
-  insert("idempotency", {
-    key,
+  return runIdempotent({
+    req,
+    res,
     scope: "mock-progres-absences",
-    response,
-    createdAt: new Date().toISOString(),
+    actor: "mock-client",
+    payload,
+    handler: () => ({
+      status: 201,
+      body: {
+        received: true,
+        idempotent: false,
+        reference: `PROGRES-ABS-${Date.now().toString(36).toUpperCase()}`,
+        ...payload,
+        message: "Absence transmise à PROGRES.",
+        receivedAt: new Date().toISOString(),
+      },
+    }),
   });
-
-  res.status(201).json(response);
 });
 
 export default router;

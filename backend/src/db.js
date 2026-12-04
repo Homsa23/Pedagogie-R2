@@ -3,8 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-export const DATA_DIR = path.join(ROOT, "..", "data");
-export const UPLOAD_DIR = path.join(ROOT, "..", "uploads");
+// Surchargeables (tests automatisés : base et fichiers isolés dans un dossier temporaire).
+export const DATA_DIR = process.env.PUI_DATA_DIR || path.join(ROOT, "..", "data");
+export const UPLOAD_DIR = process.env.PUI_UPLOAD_DIR || path.join(ROOT, "..", "uploads");
 export const DB_FILE = path.join(DATA_DIR, "db.json");
 
 export const COLLECTIONS = [

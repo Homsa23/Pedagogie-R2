@@ -1,9 +1,9 @@
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
-import multer from "multer";
 import { find, insert, list, UPLOAD_DIR } from "../db.js";
-import { requireAuth } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
+import { messageUpload } from "../upload.js";
 import { recordAudit } from "../audit.js";
 import { createNotification, frTimestamp, normalizeSize } from "../helpers.js";
 
@@ -48,43 +48,7 @@ const MESSAGE_EXT = new Set([
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
-const attachmentUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      const base = path
-        .basename(file.originalname, ext)
-        .replace(/[^a-zA-Z0-9-_]/g, "-")
-        .slice(0, 60);
-      cb(null, `msg-${Date.now()}-${base}${ext}`);
-    },
-  }),
-  limits: { fileSize: MAX_ATTACHMENT_BYTES },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (!MESSAGE_EXT.has(ext) || !MESSAGE_MIME.has(file.mimetype)) {
-      const error = new Error(
-        "Format non autorisé. Formats acceptés : PDF, DOC/DOCX, PPT/PPTX, JPG, PNG.",
-      );
-      error.code = "UNSUPPORTED_FORMAT";
-      return cb(error);
-    }
-    return cb(null, true);
-  },
-});
-
-function parseAttachment(req, res, next) {
-  attachmentUpload.single("attachment")(req, res, (error) => {
-    if (!error) return next();
-    if (error.code === "LIMIT_FILE_SIZE") {
-      return res
-        .status(413)
-        .json({ error: "Pièce jointe trop volumineuse : 20 Mo maximum." });
-    }
-    return res.status(400).json({ error: error.message });
-  });
-}
+const parseAttachment = messageUpload.single("attachment");
 
 function discardUpload(req) {
   if (req.file?.path) {
@@ -123,7 +87,7 @@ function userLabel(user) {
   return `${user.name} (${ROLE_LABELS[user.role] ?? user.role})`;
 }
 
-router.get("/messages", requireAuth, (req, res) => {
+router.get("/messages", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   if (!ROLE_LABELS[req.user.role]) {
     return res
       .status(403)
@@ -137,7 +101,7 @@ router.get("/messages", requireAuth, (req, res) => {
   res.json(items);
 });
 
-router.post("/messages", requireAuth, parseAttachment, (req, res) => {
+router.post("/messages", requireAuth, requireRole(...ALL_ROLES), parseAttachment, (req, res) => {
   const sender = req.user;
   const subject = String(req.body?.subject ?? "").trim();
   const body = String(req.body?.body ?? "").trim();
@@ -256,7 +220,7 @@ router.post("/messages", requireAuth, parseAttachment, (req, res) => {
   res.status(201).json(serialize(message, sender));
 });
 
-router.get("/messages/:id/attachment", requireAuth, (req, res) => {
+router.get("/messages/:id/attachment", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const message = find("messages", (item) => item.id === req.params.id);
   if (!message) return res.status(404).json({ error: "Message introuvable." });
   if (!canSee(message, req.user)) {

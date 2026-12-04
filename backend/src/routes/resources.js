@@ -9,14 +9,14 @@ import {
   replaceCollection,
   update,
 } from "../db.js";
-import { requireAuth, requireRole } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
   canAccessResource,
   frDate,
   normalizeSize,
 } from "../helpers.js";
-import { upload } from "../upload.js";
+import { resourceUpload } from "../upload.js";
 import { UPLOAD_DIR } from "../db.js";
 
 const router = express.Router();
@@ -32,18 +32,31 @@ function visibleResources(user, query) {
   return items;
 }
 
-router.get("/resources", requireAuth, (req, res) => {
+const DENIED_MESSAGE = "Accès refusé : vous n'êtes pas inscrit à ce module";
+
+function denyResource(req, res, resource) {
+  recordAudit({
+    req,
+    action: "RESOURCE_DENIED",
+    target: resource.id,
+    detail: `Accès direct refusé pour ${req.user.matricule} (${req.user.promo ?? "—"} · ${req.user.group ?? "—"}) sur une ressource ${resource.promo} · ${resource.group}.`,
+  });
+  return res.status(403).json({ error: DENIED_MESSAGE });
+}
+
+/** Seul l'auteur (A2) ou le chef de département (N1) peut modifier une ressource. */
+function canManageResource(resource, user) {
+  return user.role === "N1" || resource.author === user.name;
+}
+
+router.get("/resources", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json(visibleResources(req.user, req.query));
 });
 
-router.get("/resources/:id", requireAuth, (req, res) => {
+router.get("/resources/:id", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const resource = find("resources", (item) => item.id === req.params.id);
   if (!resource) return res.status(404).json({ error: "Ressource introuvable." });
-  if (!canAccessResource(resource, req.user)) {
-    return res
-      .status(403)
-      .json({ error: "Accès refusé : vous n'êtes pas inscrit à ce module" });
-  }
+  if (!canAccessResource(resource, req.user)) return denyResource(req, res, resource);
   res.json(resource);
 });
 
@@ -51,7 +64,7 @@ router.post(
   "/resources",
   requireAuth,
   requireRole("A2", "N1"),
-  upload.single("file"),
+  resourceUpload.single("file"),
   (req, res) => {
     const body = req.body ?? {};
     if (!body.title || !body.module) {
@@ -69,7 +82,8 @@ router.post(
       fileName: req.file ? req.file.originalname : body.fileName ?? "document.pdf",
       storedFileName: req.file?.filename ?? null,
       mimeType: req.file?.mimetype ?? "application/pdf",
-      author: body.author ?? req.user.name,
+      // L'auteur est toujours l'utilisateur authentifié (pas de valeur client).
+      author: req.user.name,
       version: 1,
       createdAt: frDate(now),
       history: [{ version: 1, date: frDate(now) }],
@@ -88,10 +102,20 @@ router.post(
   "/resources/:id/versions",
   requireAuth,
   requireRole("A2", "N1"),
-  upload.single("file"),
-  (req, res) => {
+  (req, res, next) => {
     const resource = find("resources", (item) => item.id === req.params.id);
     if (!resource) return res.status(404).json({ error: "Ressource introuvable." });
+    if (!canManageResource(resource, req.user)) {
+      return res.status(403).json({
+        error: "Accès refusé : seul l'auteur ou le chef de département peut versionner cette ressource.",
+      });
+    }
+    req.resource = resource;
+    return next();
+  },
+  resourceUpload.single("file", { required: true }),
+  (req, res) => {
+    const resource = req.resource;
     const version = (resource.version ?? 1) + 1;
     const date = frDate();
     const updated = update("resources", resource.id, {
@@ -113,24 +137,15 @@ router.post(
   },
 );
 
-router.get("/resources/:id/download", requireAuth, (req, res) => {
+router.get("/resources/:id/download", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const resource = find("resources", (item) => item.id === req.params.id);
   if (!resource) return res.status(404).json({ error: "Ressource introuvable." });
 
-  if (!canAccessResource(resource, req.user)) {
-    recordAudit({
-      req,
-      action: "RESOURCE_DENIED",
-      target: resource.id,
-      detail: `Tentative de téléchargement refusée pour ${req.user.matricule} (${resource.group}).`,
-    });
-    return res
-      .status(403)
-      .json({ error: "Accès refusé : vous n'êtes pas inscrit à ce module" });
-  }
+  if (!canAccessResource(resource, req.user)) return denyResource(req, res, resource);
 
+  res.set("Cache-Control", "private, no-store");
   if (resource.storedFileName) {
-    const filePath = path.join(UPLOAD_DIR, resource.storedFileName);
+    const filePath = path.join(UPLOAD_DIR, path.basename(resource.storedFileName));
     if (fs.existsSync(filePath)) {
       recordAudit({
         req,
@@ -188,6 +203,11 @@ router.delete("/resources/:id", requireAuth, requireRole("N1"), (req, res) => {
   if (!resource) return res.status(404).json({ error: "Ressource introuvable." });
   const remaining = list("resources").filter((item) => item.id !== resource.id);
   replaceCollection("resources", remaining);
+  if (resource.storedFileName) {
+    fs.promises
+      .unlink(path.join(UPLOAD_DIR, path.basename(resource.storedFileName)))
+      .catch(() => {});
+  }
   recordAudit({
     req,
     action: "RESOURCE_DELETE",

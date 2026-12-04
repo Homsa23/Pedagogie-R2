@@ -1,7 +1,13 @@
 import jwt from "jsonwebtoken";
 import { find } from "./db.js";
 
-const SECRET = process.env.JWT_SECRET || "pui-r2-demo-secret-change-me";
+const DEFAULT_SECRET = "pui-r2-demo-secret-change-me";
+const SECRET = process.env.JWT_SECRET || DEFAULT_SECRET;
+if (process.env.NODE_ENV === "production" && SECRET === DEFAULT_SECRET) {
+  throw new Error(
+    "JWT_SECRET doit être défini en production (le secret de démonstration est refusé).",
+  );
+}
 const EXPIRES_IN = process.env.JWT_EXPIRES_IN || "8h";
 
 export function signToken(user) {
@@ -63,5 +69,10 @@ export function requireRole(...roles) {
     return next();
   };
 }
+
+/** Rôles connus de la plateforme (RBAC explicite sur chaque route). */
+export const ALL_ROLES = ["A1", "A2", "N1", "N2", "N3"];
+export const STAFF_ROLES = ["A2", "N1", "N2", "N3"];
+export const SUPERVISION_ROLES = ["N1", "N2", "N3"];
 
 export const jwtSecret = SECRET;

@@ -1,6 +1,6 @@
 import express from "express";
 import { filter, find, list, update } from "../db.js";
-import { requireAuth } from "../auth.js";
+import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 
 const router = express.Router();
 
@@ -27,11 +27,11 @@ function visibleNotifications(user) {
     );
 }
 
-router.get("/notifications", requireAuth, (req, res) => {
+router.get("/notifications", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json(visibleNotifications(req.user));
 });
 
-router.post("/notifications/read-all", requireAuth, (req, res) => {
+router.post("/notifications/read-all", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const visible = filter("notifications", (item) =>
     visibleNotifications(req.user).some((entry) => entry.id === item.id),
   );
@@ -45,7 +45,7 @@ router.post("/notifications/read-all", requireAuth, (req, res) => {
   res.json({ ok: true, count: visible.length });
 });
 
-router.post("/notifications/:id/read", requireAuth, (req, res) => {
+router.post("/notifications/:id/read", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const notification = find(
     "notifications",
     (item) => item.id === req.params.id,

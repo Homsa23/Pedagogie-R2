@@ -361,7 +361,7 @@ export const api = {
       try {
         return await request(`/api/makeups/${id}/review`, {
           method: "POST",
-          body: { decision },
+          body: { decision, room: context?.room },
         });
       } catch (error) {
         if (error.status !== 404 || !context) throw error;
@@ -377,7 +377,7 @@ export const api = {
         if (!match) throw error;
         return request(`/api/makeups/${match.id}/review`, {
           method: "POST",
-          body: { decision },
+          body: { decision, room: context?.room },
         });
       }
     },

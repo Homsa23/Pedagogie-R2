@@ -9,7 +9,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed-cli.js",
-    "openapi": "node src/export-openapi.js"
+    "openapi": "node src/export-openapi.js",
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
