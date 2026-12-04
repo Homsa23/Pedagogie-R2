@@ -16,6 +16,7 @@ import {
 import { useAppData } from "./AppData";
 import {
   BottomTabBar,
+  useNotificationNavigation,
   Notice,
   PortalHeader,
   inputClasses,
@@ -26,6 +27,7 @@ import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import AuditJournal from "./AuditJournal";
 import { ModulesByYearSection, WishSupervisionSummary } from "./WishesPanels";
+import { SupervisionAnalytics } from "./ReportsPanels";
 
 const DEAN_TABS = [
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
@@ -499,6 +501,7 @@ function DeanProfileTab({ user, onLogout }) {
 export default function DeanDashboard({ user, onLogout }) {
   const { exclusions } = useAppData();
   const [activeTab, setActiveTab] = useState("exclusions");
+  useNotificationNavigation(DEAN_TABS.map((tab) => tab.id), setActiveTab, { pilotage: "supervision", emd: "supervision", edt: "supervision" });
 
   const pendingExclusions = exclusions.filter(
     (item) => item.status === "proposed_n2",
@@ -524,7 +527,12 @@ export default function DeanDashboard({ user, onLogout }) {
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "exclusions" && <DeanExclusionsTab />}
-        {activeTab === "supervision" && <DeanSupervisionTab />}
+        {activeTab === "supervision" && (
+          <>
+            <DeanSupervisionTab />
+            <SupervisionAnalytics user={user} />
+          </>
+        )}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && (
           <DeanProfileTab user={user} onLogout={onLogout} />

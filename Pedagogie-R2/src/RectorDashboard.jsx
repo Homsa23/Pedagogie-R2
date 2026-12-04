@@ -14,7 +14,8 @@ import {
   Users,
 } from "lucide-react";
 import { TEACHERS, useAppData } from "./AppData";
-import { BottomTabBar, PortalHeader, secondaryButtonClasses } from "./PortalShared";
+import { BottomTabBar, PortalHeader, secondaryButtonClasses, useNotificationNavigation } from "./PortalShared";
+import { SupervisionAnalytics } from "./ReportsPanels";
 import { MessagesTab } from "./Messaging";
 import { ProgresSummaryPanel } from "./ProgresGrades";
 import { WishSupervisionSummary } from "./WishesPanels";
@@ -420,6 +421,7 @@ function RectorProfileTab({ user, onLogout }) {
 export default function RectorDashboard({ user, onLogout }) {
   const { allStudents, exclusions, flaggedStudents } = useAppData();
   const [activeTab, setActiveTab] = useState("supervision");
+  useNotificationNavigation(RECTOR_TABS.map((tab) => tab.id), setActiveTab, { pilotage: "supervision" });
 
   const counters = [
     { label: "facultés", value: UNIVERSITY.length },
@@ -453,7 +455,12 @@ export default function RectorDashboard({ user, onLogout }) {
       <RectorInfoStrip user={user} counters={counters} />
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
-        {activeTab === "supervision" && <RectorSupervisionTab user={user} />}
+        {activeTab === "supervision" && (
+          <>
+            <RectorSupervisionTab user={user} />
+            <SupervisionAnalytics user={user} />
+          </>
+        )}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && <RectorProfileTab user={user} onLogout={onLogout} />}
       </main>

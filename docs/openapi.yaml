@@ -21,6 +21,9 @@ tags:
   - name: Ressources (M3)
   - name: Pédagogie (W3 / W4)
   - name: Vœux & attribution des modules (M0)
+  - name: Rapports & statistiques
+  - name: Absences enseignants
+  - name: Examens (EMD)
   - name: Notifications
   - name: PROGRES
   - name: Messagerie
@@ -677,6 +680,185 @@ paths:
         "200": { description: "Attribution enregistrée (assignedBy: manual), audit MODULE_MANUAL_ASSIGN" }
         "400": { description: Module ou enseignant inconnu }
         "403": { description: Rôle non N1 }
+  /api/reports/weekly:
+    get:
+      tags: [Rapports & statistiques]
+      summary: Rapport hebdomadaire d'activité et d'absences des enseignants
+      description: A2 ne reçoit que sa propre ligne ; N1 son département ; N2 / N3 en lecture. Toute date est ramenée au dimanche de la semaine.
+      parameters:
+        - { in: query, name: week, schema: { type: string, format: date, example: "2026-11-22" } }
+      responses:
+        "200":
+          description: Rapport calculé en direct (+ état d'envoi et semaines disponibles)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WeeklyReport" }
+        "403": { description: Rôle A1 }
+  /api/reports/weekly/send:
+    post:
+      tags: [Rapports & statistiques]
+      summary: Générer & envoyer le rapport de la semaine (N1)
+      description: Enregistre le snapshot `weeklyReports/wr-<semaine>`, notifie N1 (« Rapport hebdomadaire disponible », targetTab pilotage) et journalise WEEKLY_REPORT_SENT. Le planificateur l'envoie aussi automatiquement le jeudi soir, sans doublon.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                week: { type: string, format: date }
+      responses:
+        "201": { description: Snapshot créé }
+        "200": { description: Snapshot régénéré (renvoi manuel) }
+        "403": { description: Rôle non N1 }
+  /api/stats/overview:
+    get:
+      tags: [Rapports & statistiques]
+      summary: Statistiques (absentéisme, répartition CM/TD/TP, réservation des salles)
+      description: N1 limité à son département ; N2 / N3 faculté / université avec comparaison des départements (`departments`).
+      parameters:
+        - { in: query, name: weeks, schema: { type: integer, minimum: 1 }, description: "Période (semaines) ; défaut : semaines écoulées depuis meta.semesterStart" }
+      responses:
+        "200":
+          description: Statistiques
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatsOverview" }
+        "403": { description: Rôle A1 / A2 }
+  /api/teacher-absences:
+    get:
+      tags: [Absences enseignants]
+      summary: Absences enseignants (A2 les siennes ; N1 / N2 / N3 toutes)
+      parameters:
+        - { in: query, name: week, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Absences
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TeacherAbsence" }
+    post:
+      tags: [Absences enseignants]
+      summary: Déclarer à l'avance une absence sur sa séance (A2)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, date, reason]
+              properties:
+                sessionId: { type: string }
+                date: { type: string, format: date, description: Doit tomber le jour de la séance }
+                reason: { type: string, minLength: 4 }
+      responses:
+        "201": { description: "Absence confirmée — N1 et étudiants du groupe notifiés, audit TEACHER_ABSENCE_DECLARE" }
+        "400": { description: Date ou motif invalide }
+        "403": { description: Séance d'un autre enseignant }
+        "409": { description: Absence déjà enregistrée }
+  /api/teacher-absences/{id}/regularize:
+    post:
+      tags: [Absences enseignants]
+      summary: Régulariser une absence (A2, explication ≥ 4 caractères)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, minLength: 4 }
+                present: { type: boolean }
+      responses:
+        "200": { description: Régularisation transmise à N1 }
+        "409": { description: Absence déjà levée }
+  /api/teacher-absences/{id}/decision:
+    post:
+      tags: [Absences enseignants]
+      summary: Confirmer ou lever une absence (N1)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [confirm, lift] }
+      responses:
+        "200": { description: Statut confirmee / levee, enseignant notifié }
+  /api/teacher-absences/detect:
+    post:
+      tags: [Absences enseignants]
+      summary: Détecter les appels non ouverts 15 min après le début des séances du jour (N1 ; aussi exécuté chaque minute par le planificateur)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                at: { type: string, format: date-time }
+      responses:
+        "200": { description: "{ created, items } — absences présumées, N1 et enseignant notifiés" }
+  /api/exams:
+    get:
+      tags: [Examens (EMD)]
+      summary: Planning des examens (A1 publiés de sa promo / son groupe ; A2 publiés ou surveillances ; N* tout)
+      responses:
+        "200":
+          description: Examens triés par date et créneau
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ExamSession" }
+    post:
+      tags: [Examens (EMD)]
+      summary: Programmer un examen (N1, brouillon)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExamSession" }
+      responses:
+        "201": { description: Examen créé }
+        "400": { description: Champ manquant / aucun surveillant }
+        "409": { description: Conflit salle, surveillant ou section ; salle en maintenance (R13) }
+  /api/exams/{id}:
+    put:
+      tags: [Examens (EMD)]
+      summary: Modifier un examen (motif obligatoire une fois publié → notifications)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Examen modifié }
+        "409": { description: Conflit ou motif manquant après publication }
+    delete:
+      tags: [Examens (EMD)]
+      summary: Supprimer un brouillon ou annuler un examen publié (motif)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Supprimé / annulé (status annule) }
+  /api/exams/publish:
+    post:
+      tags: [Examens (EMD)]
+      summary: Publier le planning EMD (N1) — A1 de la promo et surveillants notifiés
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                promo: { type: string }
+      responses:
+        "200": { description: "{ published }" }
+        "400": { description: Aucun brouillon }
   /api/exclusions:
     get:
       tags: [Pédagogie (W3 / W4)]
@@ -898,6 +1080,79 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+  /api/exports/emd.pdf:
+    get:
+      tags: [Exports]
+      summary: Planning des examens (EMD) en PDF (A1 publiés de sa promo ; N1 inclut les brouillons)
+      parameters:
+        - { in: query, name: promo, schema: { type: string } }
+      responses:
+        "200":
+          description: PDF (en-tête UBMA, tableaux vectoriels)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403": { description: Rôle non autorisé }
+  /api/exports/rooms-occupancy.pdf:
+    get:
+      tags: [Exports]
+      summary: Salles réservées et taux d'occupation (N1 / N2 / N3)
+      responses:
+        "200":
+          description: PDF (en-tête UBMA, tableaux vectoriels)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403": { description: Rôle non autorisé }
+  /api/exports/teacher-load.pdf:
+    get:
+      tags: [Exports]
+      summary: Volume horaire enseignant (A2 le sien uniquement ; N1 / N2 / N3 tous)
+      parameters:
+        - { in: query, name: teacher, schema: { type: string } }
+        - { in: query, name: weeks, schema: { type: integer } }
+      responses:
+        "200":
+          description: PDF (en-tête UBMA, tableaux vectoriels)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403": { description: Rôle non autorisé }
+  /api/exports/weekly-report.pdf:
+    get:
+      tags: [Exports]
+      summary: Rapport hebdomadaire en PDF (snapshot envoyé si disponible ; A2 sa ligne)
+      parameters:
+        - { in: query, name: week, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: PDF (en-tête UBMA, tableaux vectoriels)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403": { description: Rôle non autorisé }
+  /api/exports/stats.pdf:
+    get:
+      tags: [Exports]
+      summary: Statistiques en PDF (N1 / N2 / N3)
+      responses:
+        "200":
+          description: PDF (en-tête UBMA, tableaux vectoriels)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403": { description: Rôle non autorisé }
+  /api/exports/stats.csv:
+    get:
+      tags: [Exports]
+      summary: Statistiques en CSV (UTF-8 BOM, séparateur ;) (N1 / N2 / N3)
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        "403": { description: Rôle non autorisé }
   /api/exports/edt.ics:
     get:
       tags: [Exports]
@@ -1167,6 +1422,104 @@ components:
         group: { type: string }
         room: { type: string }
         teacher: { type: string }
+    Breakdown:
+      type: object
+      properties:
+        CM: { type: integer }
+        TD: { type: integer }
+        TP: { type: integer }
+        sessions: { type: integer }
+        rawHours: { type: number }
+        weightedHours: { type: number }
+    WeeklyReport:
+      type: object
+      properties:
+        week: { type: string, format: date }
+        weekEnd: { type: string, format: date }
+        label: { type: string, example: "Semaine du 22 nov. au 26 nov. 2026" }
+        weights:
+          type: object
+          properties:
+            pondTD: { type: number, example: 0.75 }
+            pondTP: { type: number, example: 0.5 }
+        teachers:
+          type: array
+          items:
+            type: object
+            properties:
+              teacherMatricule: { type: string }
+              teacherName: { type: string }
+              modules: { type: array, items: { type: object } }
+              planned: { $ref: "#/components/schemas/Breakdown" }
+              taught: { $ref: "#/components/schemas/Breakdown" }
+              makeups: { $ref: "#/components/schemas/Breakdown" }
+              absences:
+                type: object
+                properties:
+                  count: { type: integer }
+                  hours: { type: number }
+                  presumed: { type: integer }
+                  confirmed: { type: integer }
+                  lifted: { type: integer }
+                  items: { type: array, items: { $ref: "#/components/schemas/TeacherAbsence" } }
+              toMakeUp: { type: array, items: { $ref: "#/components/schemas/TeacherAbsence" } }
+              status: { type: string, enum: [complet, absences] }
+        totals: { type: object }
+        sent: { type: boolean }
+        sentAt: { type: string, nullable: true }
+        weeks: { type: array, items: { type: object } }
+    TeacherAbsence:
+      type: object
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        teacherName: { type: string }
+        teacherMatricule: { type: string }
+        module: { type: string }
+        type: { type: string, enum: [CM, TD, TP] }
+        promo: { type: string }
+        group: { type: string }
+        day: { type: string }
+        slot: { type: string }
+        date: { type: string, format: date }
+        source: { type: string, enum: [declared, auto] }
+        status: { type: string, enum: [presumee, confirmee, levee] }
+        reason: { type: string }
+        makeUpStatus: { type: string, enum: [a_rattraper, rattrapee, sans_objet] }
+        regularization: { type: object, nullable: true }
+    ExamSession:
+      type: object
+      required: [module, promo, date, slot, room, proctors]
+      properties:
+        id: { type: string, readOnly: true }
+        module: { type: string }
+        promo: { type: string }
+        group: { type: string, default: Tous les groupes }
+        date: { type: string, format: date }
+        slot: { type: string, example: "08:00" }
+        room: { type: string }
+        proctors: { type: array, minItems: 1, items: { type: string } }
+        kind: { type: string, enum: [EMD] }
+        status: { type: string, enum: [brouillon, publie, annule], readOnly: true }
+        reason: { type: string, description: Obligatoire pour modifier un examen publié }
+    StatsOverview:
+      type: object
+      properties:
+        scope: { type: object, properties: { level: { type: string, enum: [department, faculty, university] }, label: { type: string } } }
+        weeks: { type: integer }
+        absence:
+          type: object
+          description: "global { rate, unjustified, studentsAboveThreshold }, byModuleGroup[], byModule[], byGroup[], teachers { plannedSessions, missedSessions, missedHours, rate }"
+        hours:
+          type: object
+          description: "totals / byTeacher[] / byModule[] / byYear[] — CM/TD/TP { sessions, hours, pct }, rawHours, weightedHours"
+        rooms:
+          type: object
+          description: "rooms[] { code, type, status, reservedSlots, totalSlots (30), reservedHours, availableHours (45), rate, slots[] }, global { rate, … } hors maintenance"
+        departments:
+          type: array
+          description: N2 / N3 uniquement
+          items: { type: object }
     Notification:
       type: object
       properties:
@@ -1175,9 +1528,16 @@ components:
           type: array
           items: { type: string }
         targetMatricule: { type: string, nullable: true }
+        recipientMatricule: { type: string, nullable: true }
+        targetPromo: { type: string, nullable: true }
+        targetGroup: { type: string, nullable: true }
+        targetTeacher: { type: string, nullable: true, description: Matricule A2 ciblé }
+        targetTab: { type: string, nullable: true, description: "Onglet ouvert au clic (edt, emd, absences, demandes, pilotage, wishes, schedule…)" }
+        targetId: { type: string, nullable: true }
         title: { type: string }
         message: { type: string }
         createdAt: { type: string }
+        createdAtIso: { type: string, format: date-time }
         readBy:
           type: array
           items: { type: string }

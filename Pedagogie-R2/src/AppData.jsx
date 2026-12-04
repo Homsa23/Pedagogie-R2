@@ -1,6 +1,18 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, getToken, isBackendConnected, sync } from "./services/api";
 import { INITIAL_WISHES, WISH_MODULES, WISH_TEACHERS } from "./wishData";
+import { INITIAL_EXAMS, INITIAL_TEACHER_ABSENCES } from "./reportsData";
+import {
+  absenceStats,
+  elapsedWeeks,
+  hoursDistribution,
+  localIsoDate,
+  roomOccupancy,
+  teacherLoad,
+  weekLabel,
+  weekStart,
+  weeklyTeacherReport,
+} from "./analytics";
 import {
   WISH_MESSAGES,
   buildModulesByYear,
@@ -854,6 +866,10 @@ export function AppDataProvider({ children }) {
   const [wishes, setWishes] = useState(INITIAL_WISHES);
   const [moduleAssignments, setModuleAssignments] = useState([]);
   const [serverModuleYears, setServerModuleYears] = useState(null);
+  // Rapports hebdomadaires, absences enseignants et EMD (repli hors ligne local).
+  const [teacherAbsences, setTeacherAbsences] = useState(INITIAL_TEACHER_ABSENCES);
+  const [exams, setExams] = useState(INITIAL_EXAMS);
+  const [localWeeklyReports, setLocalWeeklyReports] = useState([]);
 
   useEffect(() => {
     let active = true;
@@ -869,10 +885,14 @@ export function AppDataProvider({ children }) {
     }
 
     refreshNotifications();
-    const timer = window.setInterval(refreshNotifications, 30000);
+    // Temps réel (N-02) : interrogation toutes les 5 s, badge et liste à jour sans rechargement.
+    const timer = window.setInterval(refreshNotifications, 5000);
     const onAuth = () => {
       if (!getToken()) {
         setWishes(INITIAL_WISHES);
+        setTeacherAbsences(INITIAL_TEACHER_ABSENCES);
+        setExams(INITIAL_EXAMS);
+        setLocalWeeklyReports([]);
         setModuleAssignments([]);
         setServerModuleYears(null);
       }
@@ -892,6 +912,11 @@ export function AppDataProvider({ children }) {
     targetRoles,
     targetMatricule,
     recipientMatricule,
+    targetPromo,
+    targetGroup,
+    targetTeacher,
+    targetTab,
+    targetId,
     title,
     message,
   }) {
@@ -900,6 +925,12 @@ export function AppDataProvider({ children }) {
       targetRoles,
       targetMatricule: targetMatricule ?? null,
       recipientMatricule: recipientMatricule ?? null,
+      targetPromo: targetPromo ?? null,
+      targetGroup: targetGroup && targetGroup !== "Tous les groupes" ? targetGroup : null,
+      targetTeacher: targetTeacher ?? null,
+      targetTab: targetTab ?? null,
+      targetId: targetId ?? null,
+      createdAtIso: new Date().toISOString(),
       title,
       message,
       createdAt: nowTimestamp(),
@@ -2538,6 +2569,310 @@ export function AppDataProvider({ children }) {
     );
   }
 
+  /* ------------------------------------------------------------------------ */
+  /*  Rapports hebdomadaires, statistiques, absences enseignants et EMD       */
+  /*  En ligne : API ; hors ligne : mêmes calculs (analytics.js) en local.    */
+  /* ------------------------------------------------------------------------ */
+
+  const localTeachers = WISH_TEACHERS;
+
+  async function online(remote) {
+    if (!isBackendConnected()) return { offline: true };
+    try {
+      return { ok: true, data: await remote() };
+    } catch (error) {
+      if (error?.status === 0) return { offline: true };
+      return { ok: false, error: error.message };
+    }
+  }
+
+  function localWeeklyReport(week, user) {
+    const report = weeklyTeacherReport({
+      week,
+      sessions,
+      teachers: localTeachers,
+      teacherAbsences,
+      makeups: makeupRequests.map((item) => ({ ...item, status: item.status })),
+    });
+    const sent = localWeeklyReports.find((item) => item.week === report.week);
+    const current = weekStart(new Date());
+    const weeks = [...new Set([current, report.week, ...localWeeklyReports.map((item) => item.week)])]
+      .sort((a, b) => b.localeCompare(a))
+      .map((item) => ({ week: item, label: weekLabel(item), sent: localWeeklyReports.some((r) => r.week === item) }));
+    return {
+      ...report,
+      teachers: user?.role === "A2" ? report.teachers.filter((row) => row.teacherName === user.name) : report.teachers,
+      sent: Boolean(sent),
+      sentAt: sent?.sentAt ?? null,
+      weeks,
+      offline: true,
+    };
+  }
+
+  async function loadWeeklyReport(week, user) {
+    const result = await online(() => api.reports.weekly(week));
+    if (result.offline) return { ok: true, data: localWeeklyReport(week ?? new Date(), user) };
+    return result;
+  }
+
+  async function sendWeeklyReport(week) {
+    const result = await online(() => api.reports.send(week));
+    if (!result.offline) return result;
+    const start = weekStart(week ?? new Date());
+    const report = localWeeklyReport(start, { role: "N1" });
+    setLocalWeeklyReports((current) => [
+      { week: start, label: report.label, sentAt: nowTimestamp() },
+      ...current.filter((item) => item.week !== start),
+    ]);
+    pushNotification({
+      targetRoles: ["N1"],
+      targetTab: "pilotage",
+      targetId: start,
+      title: "Rapport hebdomadaire disponible",
+      message: `${report.label} : ${report.totals.sessions} séances (${report.totals.CM} CM · ${report.totals.TD} TD · ${report.totals.TP} TP, ${report.totals.rawHours} h), ${report.totals.absences} absence(s) enseignant, ${report.totals.toMakeUp} séance(s) à rattraper.`,
+    });
+    return { ok: true, data: { week: start, offline: true } };
+  }
+
+  function localStats(user) {
+    const weeks = elapsedWeeks("2026-09-20");
+    const result = {
+      scope:
+        user?.role === "N1"
+          ? { level: "department", label: user?.department ?? "Département Informatique" }
+          : { level: user?.role === "N2" ? "faculty" : "university", label: user?.role === "N2" ? "Faculté des Sciences" : "Université" },
+      weeks,
+      offline: true,
+      absence: absenceStats({
+        absences: absenceRecords,
+        modules: MODULES,
+        students: ALL_STUDENTS,
+        sessions,
+        threshold: absenceThreshold,
+        teacherAbsences,
+        weeks,
+      }),
+      hours: hoursDistribution(sessions, MODULES),
+      rooms: roomOccupancy(rooms, sessions),
+    };
+    if (user?.role !== "N1") {
+      result.departments = [
+        {
+          name: "Département Informatique",
+          code: "DEP-INFO",
+          teachers: localTeachers.length,
+          absenceRate: result.absence.global.rate,
+          teacherAbsenceRate: result.absence.teachers.rate,
+          rawHours: result.hours.totals.rawHours,
+          weightedHours: result.hours.totals.weightedHours,
+          cmPct: result.hours.totals.CM.pct,
+          tdPct: result.hours.totals.TD.pct,
+          tpPct: result.hours.totals.TP.pct,
+        },
+        { name: "Département Mathématiques", code: "DEP-MATH", teachers: 0, absenceRate: 0, teacherAbsenceRate: 0, rawHours: 0, weightedHours: 0, cmPct: 0, tdPct: 0, tpPct: 0 },
+      ];
+    }
+    return result;
+  }
+
+  async function loadStats(user) {
+    const result = await online(() => api.stats.overview());
+    if (result.offline) return { ok: true, data: localStats(user) };
+    return result;
+  }
+
+  function localTeacherLoad(teacherName) {
+    return teacherLoad({ sessions, teachers: localTeachers, teacherAbsences, makeups: makeupRequests, teacher: teacherName ?? null });
+  }
+
+  async function refreshTeacherAbsences() {
+    const result = await online(() => api.teacherAbsences.list());
+    if (result.ok && Array.isArray(result.data)) setTeacherAbsences(result.data);
+    return result;
+  }
+
+  async function declareTeacherAbsence(user, { sessionId, date, reason }) {
+    const result = await online(() => api.teacherAbsences.declare({ sessionId, date, reason }));
+    if (result.ok) {
+      await refreshTeacherAbsences();
+      return result;
+    }
+    if (!result.offline) return result;
+    const session = sessions.find((item) => item.id === sessionId);
+    if (!session) return { ok: false, error: "Séance introuvable." };
+    if (String(reason).trim().length < 4) return { ok: false, error: "Motif d'absence obligatoire (au moins 4 caractères)." };
+    if (teacherAbsences.some((item) => item.sessionId === sessionId && item.date === date)) {
+      return { ok: false, error: "Une absence est déjà enregistrée pour cette séance à cette date." };
+    }
+    const record = {
+      id: nextId("tabs"),
+      sessionId,
+      teacherName: session.teacher,
+      teacherMatricule: user?.matricule ?? null,
+      module: session.module,
+      type: session.type,
+      promo: session.promo,
+      group: session.group,
+      room: session.room,
+      day: session.day,
+      slot: session.slot,
+      date,
+      source: "declared",
+      status: "confirmee",
+      reason: String(reason).trim(),
+      makeUpStatus: "a_rattraper",
+      regularization: null,
+    };
+    setTeacherAbsences((current) => [record, ...current]);
+    pushNotification({
+      targetRoles: ["N1"],
+      targetTab: "pilotage",
+      targetId: record.id,
+      title: "Absence enseignant déclarée",
+      message: `${session.teacher} sera absent(e) : ${session.module} (${session.group}) le ${dayLabel(session.day)} ${date} — ${record.reason}`,
+    });
+    pushNotification({
+      targetRoles: ["A1"],
+      targetPromo: session.promo,
+      targetGroup: session.group,
+      targetTab: "edt",
+      title: `Séance annulée — ${session.module}`,
+      message: `${session.module} (${session.type} · ${session.group}) du ${dayLabel(session.day)} ${date} n'aura pas lieu : séance à rattraper.`,
+    });
+    return { ok: true, data: record };
+  }
+
+  async function regularizeTeacherAbsence(id, note) {
+    const result = await online(() => api.teacherAbsences.regularize(id, { note, present: true }));
+    if (result.ok) {
+      await refreshTeacherAbsences();
+      return result;
+    }
+    if (!result.offline) return result;
+    if (String(note).trim().length < 4) return { ok: false, error: "Expliquez la régularisation (au moins 4 caractères)." };
+    setTeacherAbsences((current) =>
+      current.map((item) => (item.id === id ? { ...item, regularization: { note, presentClaim: true } } : item)),
+    );
+    pushNotification({ targetRoles: ["N1"], targetTab: "pilotage", targetId: id, title: "Régularisation d'absence enseignant", message: note });
+    return { ok: true };
+  }
+
+  async function decideTeacherAbsence(id, decision) {
+    const result = await online(() => api.teacherAbsences.decide(id, decision));
+    if (result.ok) {
+      await refreshTeacherAbsences();
+      return result;
+    }
+    if (!result.offline) return result;
+    const status = decision === "confirm" ? "confirmee" : "levee";
+    setTeacherAbsences((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, status, makeUpStatus: status === "levee" ? "sans_objet" : item.makeUpStatus } : item,
+      ),
+    );
+    return { ok: true };
+  }
+
+  async function detectTeacherAbsences() {
+    const result = await online(() => api.teacherAbsences.detect());
+    if (result.ok) {
+      await refreshTeacherAbsences();
+      return result;
+    }
+    if (!result.offline) return result;
+    // Hors ligne : séances du jour démarrées depuis plus de 15 min sans appel.
+    const now = new Date();
+    const date = localIsoDate(now);
+    const day = JS_DAY_IDS[now.getDay()];
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const created = sessions
+      .filter((session) => session.day === day)
+      .filter((session) => {
+        const [h, m] = session.slot.split(":").map(Number);
+        return minutes >= h * 60 + m + 15 && !qrSessions[session.id] && !closedSessions[session.id];
+      })
+      .filter((session) => !teacherAbsences.some((item) => item.sessionId === session.id && item.date === date))
+      .map((session) => ({
+        id: nextId("tabs"),
+        sessionId: session.id,
+        teacherName: session.teacher,
+        module: session.module,
+        type: session.type,
+        promo: session.promo,
+        group: session.group,
+        room: session.room,
+        day: session.day,
+        slot: session.slot,
+        date,
+        source: "auto",
+        status: "presumee",
+        reason: "Appel non ouvert 15 min après le début de la séance.",
+        makeUpStatus: "a_rattraper",
+      }));
+    if (created.length) setTeacherAbsences((current) => [...created, ...current]);
+    return { ok: true, data: { created: created.length, items: created } };
+  }
+
+  async function refreshExams() {
+    const result = await online(() => api.exams.list());
+    if (result.ok && Array.isArray(result.data)) setExams(result.data);
+    return result;
+  }
+
+  async function createExam(payload) {
+    const result = await online(() => api.exams.create(payload));
+    if (result.ok) {
+      await refreshExams();
+      return result;
+    }
+    if (!result.offline) return result;
+    const clash = exams.find(
+      (item) =>
+        item.date === payload.date &&
+        item.slot === payload.slot &&
+        (item.room === payload.room ||
+          (item.proctors ?? []).some((name) => payload.proctors.includes(name)) ||
+          (item.promo === payload.promo &&
+            (item.group === payload.group || item.group === "Tous les groupes" || payload.group === "Tous les groupes"))),
+    );
+    if (clash) return { ok: false, error: `Conflit (E-02) avec l'examen de ${clash.module} sur ce créneau.` };
+    if (!payload.proctors?.length) return { ok: false, error: "Désignez au moins un enseignant surveillant." };
+    const exam = { ...payload, id: nextId("emd"), kind: "EMD", status: "brouillon" };
+    setExams((current) => [...current, exam]);
+    return { ok: true, data: exam };
+  }
+
+  async function removeExam(id, reason) {
+    const result = await online(() => api.exams.remove(id, reason));
+    if (result.ok) {
+      await refreshExams();
+      return result;
+    }
+    if (!result.offline) return result;
+    setExams((current) => current.filter((item) => item.id !== id));
+    return { ok: true };
+  }
+
+  async function publishExams(promo) {
+    const result = await online(() => api.exams.publish(promo));
+    if (result.ok) {
+      await refreshExams();
+      return result;
+    }
+    if (!result.offline) return result;
+    const drafts = exams.filter((item) => item.status === "brouillon");
+    if (!drafts.length) return { ok: false, error: "Aucun examen en brouillon à publier." };
+    setExams((current) => current.map((item) => ({ ...item, status: "publie" })));
+    pushNotification({
+      targetRoles: ["A1"],
+      targetPromo: promo ?? "Licence 3",
+      targetTab: "emd",
+      title: `Planning des examens (EMD) publié — ${promo ?? "Licence 3"}`,
+      message: `${drafts.length} examen(s) programmé(s). Consultez dates, salles et horaires dans votre espace.`,
+    });
+    return { ok: true, data: { published: drafts.length } };
+  }
+
   function getStudentModuleStats(studentMatricule) {
     return MODULES.map((mod) => {
       const modRecords = absenceRecords.filter(
@@ -2651,6 +2986,21 @@ export function AppDataProvider({ children }) {
     decideWish,
     autoAssignModules,
     assignModule,
+    teacherAbsences,
+    exams,
+    loadWeeklyReport,
+    sendWeeklyReport,
+    loadStats,
+    localTeacherLoad,
+    refreshTeacherAbsences,
+    declareTeacherAbsence,
+    regularizeTeacherAbsence,
+    decideTeacherAbsence,
+    detectTeacherAbsences,
+    refreshExams,
+    createExam,
+    removeExam,
+    publishExams,
   };
 
   return (

@@ -43,6 +43,7 @@ import {
 } from "./AppData";
 import {
   BottomTabBar,
+  useNotificationNavigation,
   FALLBACK_TYPE_STYLE,
   Notice,
   PortalHeader,
@@ -58,6 +59,7 @@ import { currentLocale } from "./i18n";
 import { MessagesTab } from "./Messaging";
 import { TeacherGradesView } from "./ProgresGrades";
 import { TeacherWishSection, WishGateNotice } from "./WishesPanels";
+import { ExamsSection, TeacherAbsencesPanel, TeacherWeeklySummaryCard } from "./ReportsPanels";
 
 const TEACHER_MODULES = MODULES.slice(0, 3);
 
@@ -2712,6 +2714,11 @@ export default function TeacherDashboard({ user, onLogout }) {
   const { sessions } = useAppData();
   const [activeTab, setActiveTab] = useState("home");
   const [scheduleView, setScheduleView] = useState("week");
+  useNotificationNavigation(
+    ["home", ...TEACHER_TABS.map((tab) => tab.id)],
+    setActiveTab,
+    { edt: "schedule", emd: "schedule", wishes: "schedule", rattrapages: "schedule", pilotage: "schedule", absences: "presences" },
+  );
 
   const teacherName = user?.name ?? "Dr. Amine Benali";
   const teacherSessions = sessions.filter(
@@ -2781,6 +2788,7 @@ export default function TeacherDashboard({ user, onLogout }) {
             onLaunchCall={launchCall}
           />
           <AnnouncementSection user={user} />
+          <TeacherWeeklySummaryCard user={user} />
         </div>
 
         <div className={activeTab === "presences" ? "" : "hidden"}>
@@ -2803,6 +2811,8 @@ export default function TeacherDashboard({ user, onLogout }) {
             onGoToWishes={goToWishes}
           />
           <MakeupSection user={user} onGoToWishes={goToWishes} />
+          <TeacherAbsencesPanel user={user} mode="teacher" />
+          <ExamsSection user={user} />
         </div>
 
         <div className={activeTab === "resources" ? "" : "hidden"}>

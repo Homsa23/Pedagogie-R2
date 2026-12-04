@@ -43,6 +43,7 @@ import {
 } from "./AppData";
 import {
   BottomTabBar,
+  useNotificationNavigation,
   Notice,
   PortalHeader,
   TYPE_STYLES,
@@ -56,6 +57,7 @@ import {
 import { api } from "./services/api";
 import { currentLocale } from "./i18n";
 import { StudentGradesView } from "./ProgresGrades";
+import { ExamsSection } from "./ReportsPanels";
 
 const TABS = [
   { id: "home", label: "Accueil", icon: Home },
@@ -2307,6 +2309,11 @@ export default function Dashboard({ user, onLogout }) {
     readResourceDeepLink() ? "resources" : "home",
   );
   const [view, setView] = useState("week");
+  useNotificationNavigation(
+    TABS.map((tab) => tab.id),
+    setActiveTab,
+    { edt: "schedule", emd: "schedule", rattrapages: "schedule", absences: "justificatifs", exclusions: "home" },
+  );
   const [exportNotice, setExportNotice] = useState("");
 
   async function handleExport(kind) {
@@ -2517,6 +2524,8 @@ export default function Dashboard({ user, onLogout }) {
             )}
           </>
         )}
+
+        {activeTab === "schedule" && <ExamsSection user={{ ...student, role: "A1" }} />}
 
         {activeTab === "justificatifs" && (
           <StudentJustificatifsTab student={student} />

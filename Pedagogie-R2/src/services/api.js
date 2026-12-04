@@ -462,6 +462,45 @@ export const api = {
       download(`/api/exports/edt.pdf${params}`, "pui-r2-edt.pdf"),
     edtIcs: (params = "") =>
       download(`/api/exports/edt.ics${params}`, "pui-r2-edt.ics"),
+    emdPdf: (params = "") =>
+      download(`/api/exports/emd.pdf${params}`, "pui-r2-planning-emd.pdf"),
+    roomsPdf: () =>
+      download("/api/exports/rooms-occupancy.pdf", "pui-r2-salles-occupation.pdf"),
+    teacherLoadPdf: (params = "") =>
+      download(`/api/exports/teacher-load.pdf${params}`, "pui-r2-volume-horaire.pdf"),
+    weeklyReportPdf: (week) =>
+      download(`/api/exports/weekly-report.pdf?week=${encodeURIComponent(week)}`, `pui-r2-rapport-hebdo-${week}.pdf`),
+    statsPdf: () => download("/api/exports/stats.pdf", "pui-r2-statistiques.pdf"),
+    statsCsv: () => download("/api/exports/stats.csv", "pui-r2-statistiques.csv"),
+  },
+  reports: {
+    weekly: (week) =>
+      request(`/api/reports/weekly${week ? `?week=${encodeURIComponent(week)}` : ""}`),
+    send: (week) =>
+      request("/api/reports/weekly/send", { method: "POST", body: week ? { week } : {} }),
+  },
+  stats: {
+    overview: () => request("/api/stats/overview"),
+  },
+  exams: {
+    list: () => request("/api/exams"),
+    create: (payload) => request("/api/exams", { method: "POST", body: payload }),
+    update: (id, payload) => request(`/api/exams/${id}`, { method: "PUT", body: payload }),
+    remove: (id, reason) =>
+      request(`/api/exams/${id}`, { method: "DELETE", body: reason ? { reason } : undefined }),
+    publish: (promo) =>
+      request("/api/exams/publish", { method: "POST", body: promo ? { promo } : {} }),
+  },
+  teacherAbsences: {
+    list: (week) =>
+      request(`/api/teacher-absences${week ? `?week=${encodeURIComponent(week)}` : ""}`),
+    declare: (payload) => request("/api/teacher-absences", { method: "POST", body: payload }),
+    regularize: (id, payload) =>
+      request(`/api/teacher-absences/${id}/regularize`, { method: "POST", body: payload }),
+    decide: (id, decision) =>
+      request(`/api/teacher-absences/${id}/decision`, { method: "POST", body: { decision } }),
+    detect: (at) =>
+      request("/api/teacher-absences/detect", { method: "POST", body: at ? { at } : {} }),
   },
   audit: {
     list: (limit = 50) => request(`/api/audit?limit=${limit}`),

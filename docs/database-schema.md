@@ -44,6 +44,14 @@ erDiagram
     USER ||--o{ MODULE_ASSIGNMENT : "enseigne"
     WISH ||--o{ MODULE_ASSIGNMENT : "justifie"
 
+    SESSION ||--o{ TEACHER_ABSENCE : "non assurée"
+    USER ||--o{ TEACHER_ABSENCE : "déclare / régularise (A2)"
+    SESSION ||--o{ ROLL_CALL : "appel ouvert"
+    MODULE ||--o{ EXAM_SESSION : "évalué (EMD)"
+    ROOM ||--o{ EXAM_SESSION : "accueille"
+    DEPARTMENT ||--o{ WEEKLY_REPORT : "reçoit (N1)"
+    TEACHER_ABSENCE }o--o{ WEEKLY_REPORT : "agrégée"
+
     USER ||--o{ NOTIFICATION : "reçoit"
     AUDIT }o--|| USER : "trace"
     IDEMPOTENCY ||--o{ TRANSMISSION : "protège"
@@ -223,10 +231,67 @@ erDiagram
         string id PK
         array targetRoles
         string targetMatricule
+        string recipientMatricule
+        string targetPromo
+        string targetGroup
+        string targetTeacher
+        string targetTab
+        string targetId
         string title
         string message
         string createdAt
+        string createdAtIso
         array readBy
+    }
+    TEACHER_ABSENCE {
+        string id PK
+        string sessionId FK
+        string teacherName
+        string teacherMatricule FK
+        string module
+        string type
+        string promo
+        string group
+        string day
+        string slot
+        string date
+        string week
+        string source "declared | auto"
+        string status "presumee | confirmee | levee"
+        string reason
+        string makeUpStatus "a_rattraper | rattrapee | sans_objet"
+        map regularization
+        string decidedBy
+    }
+    ROLL_CALL {
+        string id PK
+        string sessionId FK
+        string date
+        string openedAt
+    }
+    EXAM_SESSION {
+        string id PK
+        string module FK
+        string promo
+        string group "Tous les groupes | Groupe n"
+        string date
+        string slot
+        string room FK
+        array proctors
+        string kind "EMD"
+        string status "brouillon | publie | annule"
+    }
+    WEEKLY_REPORT {
+        string id PK "wr-YYYY-MM-DD"
+        string week "dimanche ISO"
+        string weekEnd
+        string label
+        string department
+        array teachers
+        map totals
+        map weights "pondTD, pondTP"
+        string generatedBy "N1 | auto"
+        string sentAt
     }
     AUDIT {
         string id PK
@@ -250,9 +315,9 @@ erDiagram
 | Rôle | Périmètre |
 | --- | --- |
 | `A1` | Ses séances, ses absences, ses justificatifs, ses ressources (promo + groupe). Scan QR uniquement pour son groupe. |
-| `A2` | Séances de l'enseignant, QR/appel de ses séances, publication de ressources et d'annonces, vœux de modules (`wishes`, uniquement les siens), demandes de rattrapage (**409 tant qu'aucun vœu valide ≥ 3 modules n'est soumis**). |
-| `N1` | Décision sur les vœux (approve / reassign / reject, motif obligatoire), attribution automatique ou manuelle des modules par année (`moduleAssignments`), CRUD EDT, validation R13, publication/verrouillage, revue des justificatifs, validation des rattrapages, propositions d'exclusion, transmission PROGRES. |
-| `N2` | Décision d'exclusion, supervision, exports PDF (PV avec QR), audit, consultation des vœux et attributions (lecture seule). |
+| `A2` | Séances de l'enseignant, déclaration / régularisation de ses absences (`teacherAbsences`), sa ligne du rapport hebdomadaire, ses surveillances EMD, QR/appel de ses séances, publication de ressources et d'annonces, vœux de modules (`wishes`, uniquement les siens), demandes de rattrapage (**409 tant qu'aucun vœu valide ≥ 3 modules n'est soumis**). |
+| `N1` | Rapports hebdomadaires (génération / envoi), décision sur les absences enseignants, planning EMD (`examSessions`), statistiques du département, décision sur les vœux (approve / reassign / reject, motif obligatoire), attribution automatique ou manuelle des modules par année (`moduleAssignments`), CRUD EDT, validation R13, publication/verrouillage, revue des justificatifs, validation des rattrapages, propositions d'exclusion, transmission PROGRES. |
+| `N2` | Décision d'exclusion, supervision, statistiques avec comparaison des départements, rapports hebdomadaires (lecture), exports PDF (PV avec QR), audit, consultation des vœux et attributions (lecture seule). |
 | `N3` | Supervision globale en lecture seule (dont synthèse des vœux et attributions). |
 
 ## Index recommandés (Firestore)
@@ -278,3 +343,28 @@ erDiagram
    équilibrage de charge (−12 par module déjà attribué). Les modules ayant le moins de
    candidats sont traités en premier ; une attribution manuelle n'est jamais écrasée.
 4. Les demandes de rattrapage (`POST /api/makeups`) exigent un vœu valide (non refusé).
+
+## Rapports hebdomadaires, absences enseignants, EMD et statistiques
+
+- **Semaine** : du dimanche au jeudi (ISO `YYYY-MM-DD` du dimanche). Les séances de l'EDT
+  sont hebdomadaires (jour + créneau) : elles sont datées via la semaine demandée.
+- **Heures** : 1 séance = 1,5 h. Heures pondérées = `(CM + TD × pondTD + TP × pondTP) × 1,5`
+  (`meta.pondTD` = 0,75, `meta.pondTP` = 0,5 par défaut).
+- **`teacherAbsences`** : déclarée par l'enseignant (`declared`, `confirmee`) ou détectée
+  par le planificateur quand aucun appel (`rollCalls`, alimenté par QR / marquage / clôture)
+  n'est ouvert 15 min après le début de la séance (`auto`, `presumee`). L'enseignant
+  régularise, N1 confirme ou lève (`levee` → `makeUpStatus: sans_objet`). Un rattrapage
+  validé solde la plus ancienne séance `a_rattraper` correspondante.
+- **`weeklyReports`** : snapshot `wr-<semaine>` créé par `POST /api/reports/weekly/send`
+  (N1) ou automatiquement le jeudi ≥ 17:30 (jamais deux fois la même semaine) ; notification
+  N1 « Rapport hebdomadaire disponible » et audit `WEEKLY_REPORT_SENT`.
+- **`examSessions`** (EMD) : refus 409 en cas de conflit de salle, de surveillant ou de
+  section (même promo, groupe identique ou « Tous les groupes ») sur le même créneau, et
+  pour une salle en maintenance (R13). Une fois publié, toute modification exige un motif
+  et notifie étudiants et surveillants.
+- **Statistiques** (`GET /api/stats/overview`, calculées à la volée) : taux d'absentéisme
+  = Σ absences non justifiées / Σ (étudiants × séances du module sur la période) ; taux
+  d'absence enseignant = séances manquées / séances prévues ; taux de réservation d'une
+  salle = créneaux réservés / 30 (45 h), global hors salles en maintenance.
+- **Notifications** : `targetTab` / `targetId` servent au lien profond (clic → onglet),
+  `targetPromo` / `targetGroup` restreignent les A1, `targetTeacher` restreint les A2.

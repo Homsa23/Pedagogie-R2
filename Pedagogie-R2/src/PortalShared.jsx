@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Bell,
@@ -93,20 +93,15 @@ export function PortalHeader({
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
 
-  const visibleNotifications = notifications.filter((item) => {
-    if (!item.targetRoles.includes(user?.role)) return false;
-    if (
-      item.targetMatricule &&
-      user?.role === "A1" &&
-      item.targetMatricule !== user?.matricule
-    ) {
-      return false;
-    }
-    if (item.recipientMatricule && item.recipientMatricule !== user?.matricule) {
-      return false;
-    }
-    return true;
-  });
+  const visibleNotifications = notifications.filter((item) => notificationVisibleTo(item, user));
+
+  function openNotification(notif) {
+    if (!notif.targetTab) return;
+    setOpen(false);
+    window.dispatchEvent(
+      new CustomEvent("pui:navigate", { detail: { tab: notif.targetTab, id: notif.targetId ?? null } }),
+    );
+  }
 
   const unreadCount = visibleNotifications.filter(
     (item) => !item.readBy.includes(user?.role),
@@ -204,15 +199,25 @@ export function PortalHeader({
                                 : "border-slate-200 bg-slate-50"
                             }`}
                           >
-                            <p className="text-xs font-semibold text-night">
-                              {notif.title}
-                            </p>
-                            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
-                              {notif.message}
-                            </p>
-                            <p className="mt-1 text-[10px] text-slate-500">
-                              {notif.createdAt}
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => openNotification(notif)}
+                              disabled={!notif.targetTab}
+                              className="block w-full rounded text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default"
+                            >
+                              <p className="text-xs font-semibold text-night">
+                                {notif.title}
+                              </p>
+                              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                                {notif.message}
+                              </p>
+                              <p className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                                <span>{notif.createdAt}</span>
+                                {notif.targetTab ? (
+                                  <span className="font-semibold text-brand">Ouvrir →</span>
+                                ) : null}
+                              </p>
+                            </button>
                           </li>
                         );
                       })}
@@ -266,6 +271,7 @@ const GRID_COLS = {
   4: "grid-cols-4",
   5: "grid-cols-5",
   6: "grid-cols-6",
+  7: "grid-cols-7",
 };
 
 /* Classes complètes (non concaténées) pour que Tailwind les détecte. */
@@ -290,8 +296,47 @@ const TAB_LAYOUT = {
   },
 };
 
+/**
+ * Même règle de visibilité que le serveur (backend/src/helpers.js) :
+ * rôle, étudiant ciblé, destinataire nominatif, promo / groupe (A1) et
+ * enseignant ciblé (A2).
+ */
+export function notificationVisibleTo(item, user) {
+  if (!(item.targetRoles ?? []).includes(user?.role)) return false;
+  if (item.targetMatricule && user?.role === "A1" && item.targetMatricule !== user?.matricule) return false;
+  if (item.recipientMatricule && item.recipientMatricule !== user?.matricule) return false;
+  if (user?.role === "A1" && item.targetPromo && item.targetPromo !== user?.promo) return false;
+  if (user?.role === "A1" && item.targetGroup && item.targetGroup !== user?.group) return false;
+  if (user?.role === "A2" && item.targetTeacher && item.targetTeacher !== user?.matricule) return false;
+  return true;
+}
+
+/**
+ * Clic sur une notification → ouvre l'onglet ciblé (targetTab), avec une
+ * table d'alias propre à chaque tableau de bord.
+ */
+export function useNotificationNavigation(tabIds, setActiveTab, aliases = {}) {
+  const key = tabIds.join("|");
+  useEffect(() => {
+    function onNavigate(event) {
+      const raw = event.detail?.tab;
+      if (!raw) return;
+      const tab = aliases[raw] ?? raw;
+      if (!tabIds.includes(tab)) return;
+      setActiveTab(tab);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    window.addEventListener("pui:navigate", onNavigate);
+    return () => window.removeEventListener("pui:navigate", onNavigate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, setActiveTab]);
+}
+
 export function BottomTabBar({ tabs, activeTab, onSelect }) {
   const isCompact = tabs.length >= 5;
+  const isDense = tabs.length >= 7;
+  // 7 onglets à 360 px : libellé sur une ligne (jamais coupé au milieu d'un mot).
+  const wrap = isDense ? "truncate" : "[overflow-wrap:anywhere]";
   const layout = tabs.length >= 6 ? TAB_LAYOUT.wide : TAB_LAYOUT.standard;
 
   return (
@@ -319,7 +364,9 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                 aria-label={hasShort ? tab.label : undefined}
                 title={tab.label}
                 className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white ${layout.button} ${
-                  isCompact
+                  isDense
+                    ? "px-0 text-[9px] tracking-tighter"
+                    : isCompact
                     ? "px-0.5 text-[10px] tracking-tight"
                     : "px-2 text-[11px]"
                 } ${
@@ -336,7 +383,7 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                 {hasShort ? (
                   <>
                     <span
-                      className={`max-w-full text-center [overflow-wrap:anywhere] ${layout.shortOnly}`}
+                      className={`max-w-full text-center ${wrap} ${layout.shortOnly}`}
                     >
                       {tab.shortLabel}
                     </span>
@@ -346,7 +393,7 @@ export function BottomTabBar({ tabs, activeTab, onSelect }) {
                   </>
                 ) : (
                   <span
-                    className={`max-w-full text-center [overflow-wrap:anywhere] ${layout.label}`}
+                    className={`max-w-full text-center ${wrap} ${layout.label}`}
                   >
                     {tab.label}
                   </span>

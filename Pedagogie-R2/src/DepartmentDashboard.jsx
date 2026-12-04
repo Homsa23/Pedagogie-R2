@@ -24,6 +24,7 @@ import {
   Wrench,
   X,
   XCircle,
+  BarChart3,
 } from "lucide-react";
 import {
   DAYS,
@@ -37,6 +38,7 @@ import {
 } from "./AppData";
 import {
   BottomTabBar,
+  useNotificationNavigation,
   FALLBACK_TYPE_STYLE,
   Notice,
   PortalHeader,
@@ -52,11 +54,13 @@ import { MessagesTab } from "./Messaging";
 import { DepartmentGradesView } from "./ProgresGrades";
 import AuditJournal from "./AuditJournal";
 import { WishReviewSection } from "./WishesPanels";
+import { ExamsSection, PilotageView } from "./ReportsPanels";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
   { id: "salles", label: "Salles & Années", shortLabel: "Salles", icon: Building2 },
   { id: "demandes", label: "Demandes", icon: ClipboardCheck },
+  { id: "pilotage", label: "Rapports & Stats", shortLabel: "Rapports", icon: BarChart3 },
   { id: "notes", label: "Notes PROGRES", shortLabel: "Notes", icon: GraduationCap },
   { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
@@ -2228,6 +2232,11 @@ export default function DepartmentDashboard({ user, onLogout }) {
     suggestedEdts,
   } = useAppData();
   const [activeTab, setActiveTab] = useState("edt");
+  useNotificationNavigation(
+    DEPT_TABS.map((tab) => tab.id),
+    setActiveTab,
+    { emd: "edt", absences: "demandes", rattrapages: "demandes", wishes: "demandes", exclusions: "demandes", home: "edt" },
+  );
 
   const pendingJustifs = absenceRecords.filter(
     (item) => item.status === "en_attente",
@@ -2264,7 +2273,13 @@ export default function DepartmentDashboard({ user, onLogout }) {
       />
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
-        {activeTab === "edt" && <DepartmentEdtTab />}
+        {activeTab === "edt" && (
+          <>
+            <DepartmentEdtTab />
+            <ExamsSection user={user} />
+          </>
+        )}
+        {activeTab === "pilotage" && <PilotageView user={user} />}
         {activeTab === "salles" && <DepartmentSallesTab />}
         {activeTab === "demandes" && <DepartmentDemandesTab user={user} />}
         {activeTab === "notes" && <DepartmentGradesView user={user} />}
