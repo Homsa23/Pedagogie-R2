@@ -1,0 +1,29 @@
+{
+  "name": "pui-r2-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API REST PUI — R2 Pédagogie (Express + Firestore / fallback JSON)",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "seed": "node src/seed-cli.js",
+    "openapi": "node src/export-openapi.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "pdfkit": "^0.15.1",
+    "qrcode": "^1.5.4",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.7.0"
+  },
+  "optionalDependencies": {
+    "firebase-admin": "^13.0.2"
+  }
+}

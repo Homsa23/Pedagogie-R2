@@ -1,0 +1,558 @@
+import express from "express";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  find,
+  filter,
+  insert,
+  list,
+  update,
+  UPLOAD_DIR,
+} from "../db.js";
+import { requireAuth, requireRole } from "../auth.js";
+import { recordAudit } from "../audit.js";
+import {
+  createNotification,
+  frDate,
+  normalizeSize,
+  slotRangeLabel,
+} from "../helpers.js";
+import { issueQrToken, verifyQrToken, QR_TTL_SECONDS } from "../qr.js";
+import { upload } from "../upload.js";
+
+const router = express.Router();
+
+function getSession(id) {
+  return find("sessions", (item) => item.id === id);
+}
+
+function teacherOwnsSession(user, session) {
+  return user.role === "N1" || session.teacher === user.name;
+}
+
+function getAttendance(sessionId) {
+  return find("attendance", (item) => item.sessionId === sessionId) ?? null;
+}
+
+function upsertAttendance(sessionId) {
+  const existing = getAttendance(sessionId);
+  if (existing) return existing;
+  return insert("attendance", {
+    sessionId,
+    records: {},
+    closedAt: null,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+function rosterForGroup(group) {
+  return list("users").filter(
+    (item) => item.role === "A1" && item.group === group,
+  );
+}
+
+function thresholdValue() {
+  const entry = find("meta", (item) => item.key === "absenceThreshold");
+  return Number(entry?.value ?? 3);
+}
+
+function evaluateModuleAlert(matricule) {
+  const records = filter(
+    "absences",
+    (item) =>
+      item.studentMatricule === matricule && item.status !== "justifiee",
+  );
+  const byModule = new Map();
+  records.forEach((record) => {
+    byModule.set(record.module, (byModule.get(record.module) ?? 0) + 1);
+  });
+  const alerts = [];
+  byModule.forEach((count, module) => {
+    const meta = find("modules", (item) => item.name === module);
+    const total = meta?.totalSessions ?? 12;
+    const rate = Math.min(100, Math.round((count / total) * 100));
+    if (count >= thresholdValue() || rate >= 20) {
+      alerts.push({ module, count, rate });
+    }
+  });
+  return alerts;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  QR code dynamique (M2)                                                    */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+  "/attendance/sessions/:sessionId/qr",
+  requireAuth,
+  requireRole("A2", "N1"),
+  (req, res) => {
+    const session = getSession(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: "Séance introuvable." });
+    if (!teacherOwnsSession(req.user, session)) {
+      return res
+        .status(403)
+        .json({ error: "Cette séance n'est pas assignée à cet enseignant." });
+    }
+    const attendance = getAttendance(session.id);
+    if (attendance?.closedAt) {
+      return res.status(409).json({ error: "L'appel de cette séance est clôturé." });
+    }
+    const record = issueQrToken(session.id);
+    recordAudit({
+      req,
+      action: "ATTENDANCE_QR_ISSUE",
+      target: session.id,
+      detail: `Émission d'un QR signé (${QR_TTL_SECONDS} s) pour ${session.module}.`,
+    });
+    res.json({
+      sessionId: session.id,
+      token: record.token,
+      expiresAt: record.expiresAt,
+      ttlSeconds: record.ttlSeconds,
+      qrPayload: `${session.id.toUpperCase()}-${record.token}`,
+    });
+  },
+);
+
+router.post(
+  "/attendance/scan",
+  requireAuth,
+  requireRole("A1"),
+  (req, res) => {
+    const raw = String(req.body?.code ?? req.body?.token ?? "").trim();
+    if (!raw) {
+      return res.status(400).json({ error: "Veuillez saisir un code QR." });
+    }
+    const parts = raw.includes("|") ? raw.split("|") : raw.split("-");
+    const token = parts[parts.length - 1];
+
+    // 1) Jeton signé valide et non expiré.
+    const verified = verifyQrToken(token);
+    if (!verified.ok) return res.status(400).json({ error: verified.error });
+
+    const session = getSession(verified.record.sessionId);
+    if (!session) return res.status(404).json({ error: "Séance introuvable." });
+
+    // Le préfixe éventuel du QR (PUI-R2|ses-1|… ou SES-1-…) doit désigner la même séance.
+    const claimedSessionId = raw.includes("|")
+      ? parts.length >= 3
+        ? parts[parts.length - 2]
+        : null
+      : parts.length >= 3
+        ? parts.slice(0, -1).join("-")
+        : null;
+    if (
+      claimedSessionId &&
+      claimedSessionId.toLowerCase() !== session.id.toLowerCase()
+    ) {
+      return res.status(400).json({ error: "Code QR invalide pour cette séance." });
+    }
+
+    // 2) Appel non clôturé.
+    const attendance = getAttendance(session.id);
+    if (attendance?.closedAt) {
+      return res.status(409).json({ error: "L'appel pour cette séance est déjà clôturé." });
+    }
+
+    // 3) Droit d'assister à la séance : même promotion et même groupe.
+    if (!req.user.group || !req.user.promo) {
+      return res.status(403).json({
+        error: "Scan refusé : votre compte n'est inscrit dans aucun groupe pédagogique.",
+      });
+    }
+    if (session.promo !== req.user.promo) {
+      return res.status(403).json({
+        error: `Scan refusé : cette séance est réservée à la promotion ${session.promo} (vous êtes inscrit en ${req.user.promo}).`,
+      });
+    }
+    if (session.group !== req.user.group) {
+      return res.status(403).json({
+        error: `Scan refusé (P-02) : cette séance est réservée au ${session.group} (vous appartenez au ${req.user.group}).`,
+      });
+    }
+    const enrolled = rosterForGroup(session.group).some(
+      (student) => student.id === req.user.id,
+    );
+    if (!enrolled) {
+      return res.status(403).json({
+        error: "Scan refusé : vous n'êtes pas inscrit dans la liste de ce groupe.",
+      });
+    }
+
+    const record = upsertAttendance(session.id);
+    const alreadyPresent =
+      record.records?.[req.user.id] === "present" ||
+      record.records?.[req.user.matricule] === "present";
+    if (alreadyPresent) {
+      return res.json({
+        ok: true,
+        alreadyRecorded: true,
+        session,
+        message: `Votre présence est déjà enregistrée pour ${session.module} (${session.type} · ${session.group}).`,
+      });
+    }
+    const records = { ...(record.records ?? {}) };
+    records[req.user.id] = "present";
+    records[req.user.matricule] = "present";
+    update("attendance", record.id, { records });
+
+    recordAudit({
+      req,
+      action: "ATTENDANCE_SCAN",
+      target: session.id,
+      detail: `Présence QR validée pour ${req.user.name} (${session.module}).`,
+    });
+
+    res.json({
+      ok: true,
+      session,
+      message: `Présence enregistrée par QR Code pour ${session.module} (${session.type} · ${session.group}).`,
+    });
+  },
+);
+
+router.get(
+  "/attendance/sessions/:sessionId",
+  requireAuth,
+  requireRole("A2", "N1"),
+  (req, res) => {
+    const session = getSession(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: "Séance introuvable." });
+    const attendance = getAttendance(session.id);
+    const roster = rosterForGroup(session.group);
+    const records = attendance?.records ?? {};
+    res.json({
+      session,
+      closedAt: attendance?.closedAt ?? null,
+      roster: roster.map((student) => ({
+        id: student.id,
+        matricule: student.matricule,
+        name: student.name,
+        status:
+          records[student.id] ?? records[student.matricule] ?? "pending",
+      })),
+    });
+  },
+);
+
+router.post(
+  "/attendance/sessions/:sessionId/mark",
+  requireAuth,
+  requireRole("A2", "N1"),
+  (req, res) => {
+    const session = getSession(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: "Séance introuvable." });
+    if (!teacherOwnsSession(req.user, session)) {
+      return res.status(403).json({ error: "Accès refusé à cette séance." });
+    }
+    const attendance = getAttendance(session.id);
+    if (attendance?.closedAt) {
+      return res.status(409).json({ error: "L'appel est déjà clôturé." });
+    }
+    const { studentId, status } = req.body ?? {};
+    if (!["present", "absent", "pending"].includes(status)) {
+      return res.status(400).json({ error: "Statut invalide." });
+    }
+    const student = find(
+      "users",
+      (item) =>
+        String(item.id) === String(studentId) ||
+        item.matricule === String(studentId),
+    );
+    if (!student) return res.status(404).json({ error: "Étudiant introuvable." });
+    const record = upsertAttendance(session.id);
+    const records = { ...(record.records ?? {}) };
+    records[student.id] = status;
+    records[student.matricule] = status;
+    const updated = update("attendance", record.id, { records });
+    res.json({ ok: true, attendance: updated });
+  },
+);
+
+router.post(
+  "/attendance/sessions/:sessionId/close",
+  requireAuth,
+  requireRole("A2", "N1"),
+  (req, res) => {
+    const session = getSession(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: "Séance introuvable." });
+    if (!teacherOwnsSession(req.user, session)) {
+      return res.status(403).json({ error: "Accès refusé à cette séance." });
+    }
+    const existing = getAttendance(session.id);
+    if (existing?.closedAt) {
+      return res.json({
+        ok: true,
+        alreadyClosed: true,
+        absents: existing.absents ?? 0,
+        alerts: [],
+      });
+    }
+
+    const record = existing ?? upsertAttendance(session.id);
+    const provided = req.body?.records ?? {};
+    const roster = rosterForGroup(session.group);
+    const records = { ...(record.records ?? {}) };
+    const absentStudents = [];
+
+    roster.forEach((student) => {
+      const status =
+        provided[student.id] ??
+        provided[student.matricule] ??
+        records[student.id] ??
+        records[student.matricule] ??
+        "absent";
+      const normalized = status === "present" ? "present" : "absent";
+      records[student.id] = normalized;
+      records[student.matricule] = normalized;
+      if (normalized === "absent") absentStudents.push(student);
+    });
+
+    const createdAbsences = [];
+    absentStudents.forEach((student) => {
+      const already = find(
+        "absences",
+        (item) =>
+          item.sessionId === session.id &&
+          item.studentMatricule === student.matricule,
+      );
+      if (already) return;
+      createdAbsences.push(
+        insert("absences", {
+          studentMatricule: student.matricule,
+          studentName: student.name,
+          group: session.group,
+          promo: session.promo,
+          module: session.module,
+          sessionId: session.id,
+          date: frDate(),
+          slot: slotRangeLabel(session.slot),
+          status: "non_justifiee",
+          justificatif: null,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    });
+
+    update("attendance", record.id, {
+      records,
+      closedAt: new Date().toISOString(),
+      absents: absentStudents.length,
+    });
+
+    const alerts = [];
+    absentStudents.forEach((student) => {
+      const moduleAlerts = evaluateModuleAlert(student.matricule);
+      moduleAlerts.forEach((alert) => {
+        const title = `Seuil d'absence franchi (${alert.module})`;
+        const message = `${student.name} a atteint ${alert.count} absences non justifiées en ${alert.module} (${alert.rate}% du volume horaire).`;
+        const already = find(
+          "notifications",
+          (item) =>
+            item.title === title &&
+            item.targetMatricule === student.matricule &&
+            item.message === message,
+        );
+        if (!already) {
+          createNotification({
+            targetRoles: ["A1", "N1"],
+            targetMatricule: student.matricule,
+            title,
+            message,
+          });
+          alerts.push({ ...alert, studentMatricule: student.matricule });
+        }
+      });
+    });
+
+    recordAudit({
+      req,
+      action: "ATTENDANCE_CLOSE",
+      target: session.id,
+      detail: `Appel clôturé — ${absentStudents.length} absence(s), ${createdAbsences.length} enregistrement(s), ${alerts.length} alerte(s).`,
+    });
+
+    res.json({
+      ok: true,
+      absents: absentStudents.length,
+      createdAbsences: createdAbsences.length,
+      absences: createdAbsences,
+      alerts,
+      attendance: { sessionId: session.id, records, closedAt: new Date().toISOString() },
+    });
+  },
+);
+
+/* -------------------------------------------------------------------------- */
+/*  Absences & justificatifs (W2)                                             */
+/* -------------------------------------------------------------------------- */
+
+router.get("/absences", requireAuth, (req, res) => {
+  let items = list("absences");
+  if (req.user.role === "A1") {
+    items = items.filter(
+      (item) => item.studentMatricule === req.user.matricule,
+    );
+  }
+  if (req.query.module) {
+    items = items.filter((item) => item.module === req.query.module);
+  }
+  if (req.query.status) {
+    items = items.filter((item) => item.status === req.query.status);
+  }
+  res.json(items);
+});
+
+router.get("/absences/stats/:matricule", requireAuth, (req, res) => {
+  if (
+    req.user.role === "A1" &&
+    req.user.matricule !== req.params.matricule
+  ) {
+    return res.status(403).json({ error: "Accès refusé." });
+  }
+  const modules = list("modules");
+  const records = filter(
+    "absences",
+    (item) => item.studentMatricule === req.params.matricule,
+  );
+  const threshold = thresholdValue();
+  const stats = modules.map((mod) => {
+    const moduleRecords = records.filter((item) => item.module === mod.name);
+    const unjustified = moduleRecords.filter(
+      (item) => item.status !== "justifiee",
+    ).length;
+    const justified = moduleRecords.filter(
+      (item) => item.status === "justifiee",
+    ).length;
+    const rate = Math.min(
+      100,
+      Math.round((unjustified / mod.totalSessions) * 100),
+    );
+    return {
+      ...mod,
+      unjustified,
+      justified,
+      rate,
+      overThreshold: unjustified >= threshold || rate >= 20,
+    };
+  });
+  res.json({ threshold, stats });
+});
+
+router.post(
+  "/absences/:id/justificatif",
+  requireAuth,
+  requireRole("A1"),
+  upload.single("file"),
+  (req, res) => {
+    const absence = find("absences", (item) => item.id === req.params.id);
+    if (!absence) return res.status(404).json({ error: "Absence introuvable." });
+    if (absence.studentMatricule !== req.user.matricule) {
+      return res.status(403).json({ error: "Accès refusé à cette absence." });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: "Justificatif (fichier) requis." });
+    }
+    if (req.file.size > 20 * 1024 * 1024) {
+      return res.status(413).json({ error: "Fichier trop volumineux : 20 Mo maximum." });
+    }
+    const now = new Date();
+    const updated = update("absences", absence.id, {
+      status: "en_attente",
+      justificatif: {
+        fileName: req.file.originalname,
+        storedFileName: req.file.filename,
+        fileType: req.file.mimetype,
+        size: normalizeSize(req.file.size),
+        submittedAt: now.toLocaleString("fr-FR"),
+        note: String(req.body?.note ?? "").trim(),
+        reviewedAt: null,
+        reviewer: null,
+        reviewReason: "",
+      },
+    });
+    createNotification({
+      targetRoles: ["N1"],
+      title: "Nouveau justificatif déposé",
+      message: `${absence.studentName} a déposé un justificatif pour ${absence.module} (${req.file.originalname}).`,
+    });
+    recordAudit({
+      req,
+      action: "JUSTIFICATIF_SUBMIT",
+      target: absence.id,
+      detail: `Dépôt d'un justificatif pour ${absence.module}.`,
+    });
+    res.status(201).json(updated);
+  },
+);
+
+router.post(
+  "/absences/:id/review",
+  requireAuth,
+  requireRole("N1"),
+  (req, res) => {
+    const absence = find("absences", (item) => item.id === req.params.id);
+    if (!absence) return res.status(404).json({ error: "Absence introuvable." });
+    const decision = req.body?.decision;
+    if (!["accept", "reject"].includes(decision)) {
+      return res.status(400).json({ error: "Décision invalide." });
+    }
+    const reason = String(req.body?.reason ?? "").trim();
+    const now = new Date();
+    const updated = update("absences", absence.id, {
+      status: decision === "accept" ? "justifiee" : "refusee",
+      justificatif: {
+        ...(absence.justificatif ?? {}),
+        reviewedAt: now.toLocaleString("fr-FR"),
+        reviewer: req.user.name,
+        reviewReason: reason,
+      },
+    });
+    createNotification({
+      targetRoles: ["A1"],
+      targetMatricule: absence.studentMatricule,
+      title:
+        decision === "accept"
+          ? `Justificatif accepté (${absence.module})`
+          : `Justificatif refusé (${absence.module})`,
+      message:
+        decision === "accept"
+          ? `Votre absence du ${absence.date} en ${absence.module} est désormais justifiée. Taux recalculé.`
+          : `Votre justificatif du ${absence.date} en ${absence.module} a été refusé : ${reason}`,
+    });
+    recordAudit({
+      req,
+      action: "JUSTIFICATIF_REVIEW",
+      target: absence.id,
+      detail: `Justificatif ${decision === "accept" ? "accepté" : "refusé"} pour ${absence.studentName}.`,
+    });
+    res.json(updated);
+  },
+);
+
+router.get(
+  "/absences/:id/justificatif/download",
+  requireAuth,
+  (req, res) => {
+    const absence = find("absences", (item) => item.id === req.params.id);
+    if (!absence) return res.status(404).json({ error: "Absence introuvable." });
+    if (
+      req.user.role === "A1" &&
+      absence.studentMatricule !== req.user.matricule
+    ) {
+      return res.status(403).json({ error: "Accès refusé." });
+    }
+    const stored = absence.justificatif?.storedFileName;
+    if (!stored) {
+      return res.status(404).json({ error: "Aucun fichier justificatif." });
+    }
+    const filePath = path.join(UPLOAD_DIR, stored);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: "Fichier introuvable." });
+    }
+    res.download(filePath, absence.justificatif.fileName);
+  },
+);
+
+export default router;

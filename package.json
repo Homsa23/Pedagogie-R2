@@ -1,24 +1,19 @@
 {
-  "name": "pui-r2-pedagogie",
-  "private": true,
+  "name": "pui-r2-pedagogie-stack",
   "version": "1.0.0",
-  "type": "module",
+  "private": true,
+  "description": "PUI — R2 Pédagogie : frontend React (Vite) + API REST Express/Firestore",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "jsqr": "^1.4.0",
-    "lucide-react": "^1.87.0",
-    "qrcode.react": "^4.2.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "dev": "concurrently -n API,WEB -c blue,green \"npm --prefix backend run dev\" \"npm --prefix Pedagogie-R2 run dev\"",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix Pedagogie-R2 run dev",
+    "build": "npm --prefix Pedagogie-R2 run build",
+    "start:backend": "npm --prefix backend run start",
+    "seed": "npm --prefix backend run seed",
+    "openapi": "npm --prefix backend run openapi",
+    "install:all": "npm --prefix backend install && npm --prefix Pedagogie-R2 install"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@vitejs/plugin-react": "^6.3.1",
-    "tailwindcss": "^4.3.5",
-    "vite": "^8.4.1"
+    "concurrently": "^9.1.2"
   }
 }

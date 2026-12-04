@@ -1,0 +1,520 @@
+import bcrypt from "bcryptjs";
+import { list, replaceCollection } from "./db.js";
+
+/* -------------------------------------------------------------------------- */
+/*  Référentiel PUI — R2 (jeu de démonstration)                                */
+/* -------------------------------------------------------------------------- */
+
+const DEMO_PASSWORD = "demo1234";
+
+const MODULES = [
+  {
+    id: "mod-1",
+    code: "INF 301",
+    name: "Algorithmique",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 54,
+    totalSessions: 18,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    id: "mod-2",
+    code: "INF 302",
+    name: "Bases de Données",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    id: "mod-3",
+    code: "INF 303",
+    name: "Réseaux",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    id: "mod-4",
+    code: "INF 304",
+    name: "Génie Logiciel",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 45,
+    totalSessions: 15,
+    types: ["CM", "TD", "TP"],
+  },
+  {
+    id: "mod-5",
+    code: "LNG 201",
+    name: "Anglais technique",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 18,
+    totalSessions: 12,
+    types: ["TD"],
+  },
+  {
+    id: "mod-6",
+    code: "HUM 202",
+    name: "Communication professionnelle",
+    specialty: "Informatique",
+    promo: "Licence 3",
+    hours: 18,
+    totalSessions: 12,
+    types: ["TD"],
+  },
+];
+
+const ROOMS = [
+  { id: "room-1", code: "Amphi A", type: "Amphi", building: "Bloc A", capacity: 180, status: "available", note: "" },
+  { id: "room-2", code: "Amphi B", type: "Amphi", building: "Bloc B", capacity: 160, status: "available", note: "" },
+  { id: "room-3", code: "Salle A-05", type: "TD", building: "Bloc A", capacity: 40, status: "available", note: "" },
+  { id: "room-4", code: "Salle A-12", type: "TD", building: "Bloc A", capacity: 40, status: "available", note: "" },
+  { id: "room-5", code: "Salle B-04", type: "TD", building: "Bloc B", capacity: 35, status: "available", note: "" },
+  { id: "room-6", code: "Salle B-06", type: "TD", building: "Bloc B", capacity: 35, status: "available", note: "" },
+  {
+    id: "room-7",
+    code: "Salle S-10",
+    type: "TD",
+    building: "Bloc S",
+    capacity: 35,
+    status: "maintenance",
+    note: "Maintenance électrique R13 en cours",
+  },
+  { id: "room-8", code: "Salle C-03", type: "TD", building: "Bloc C", capacity: 30, status: "available", note: "" },
+  { id: "room-9", code: "Labo C-05", type: "TP", building: "Bloc C", capacity: 25, status: "available", note: "" },
+  { id: "room-10", code: "Labo C-07", type: "TP", building: "Bloc C", capacity: 25, status: "available", note: "" },
+];
+
+const LEVELS = [
+  { id: "lvl-l1", name: "Licence 1", groups: ["Groupe 1", "Groupe 2"], modules: ["Algorithmique 1", "Analyse 1", "Architecture des ordinateurs"], status: "brouillon" },
+  { id: "lvl-l2", name: "Licence 2", groups: ["Groupe 1", "Groupe 2"], modules: ["Structures de données", "Systèmes d'information", "Logique mathématique"], status: "brouillon" },
+  { id: "lvl-l3", name: "Licence 3", groups: ["Groupe 1", "Groupe 2", "Groupe 3"], modules: ["Algorithmique", "Bases de Données", "Réseaux", "Génie Logiciel", "Anglais technique", "Communication professionnelle"], status: "brouillon" },
+  { id: "lvl-m1", name: "Master 1", groups: ["Groupe 1"], modules: ["Compilation avancée", "Systèmes distribués", "Sécurité informatique"], status: "brouillon" },
+  { id: "lvl-m2", name: "Master 2", groups: ["Groupe 1"], modules: ["Cloud Computing", "Projet de fin d'études"], status: "brouillon" },
+];
+
+const TEACHERS = [
+  "Dr. Amine Benali",
+  "Mme Salima Cherif",
+  "Pr. Nadia Mansouri",
+  "Mme Lila Zerrouki",
+  "Pr. Yacine Boudjema",
+  "M. Sofiane Amrani",
+  "M. Mehdi Khelifi",
+  "Mme Sarah Ouali",
+];
+
+const SESSION_SEEDS = [
+  ["ses-1", "dimanche", "08:00", "Algorithmique", "CM", "Groupe 1", "Amphi A", 0],
+  ["ses-2", "dimanche", "09:30", "Algorithmique", "TD", "Groupe 1", "Salle B-04", 1],
+  ["ses-3", "dimanche", "13:00", "Bases de Données", "CM", "Groupe 1", "Amphi B", 2],
+  ["ses-4", "dimanche", "16:00", "Génie Logiciel", "TP", "Groupe 1", "Labo C-07", 3],
+  ["ses-5", "lundi", "08:00", "Réseaux", "CM", "Groupe 1", "Amphi A", 4],
+  ["ses-6", "lundi", "09:30", "Réseaux", "TP", "Groupe 1", "Labo C-05", 5],
+  ["ses-7", "lundi", "13:00", "Bases de Données", "CM", "Groupe 2", "Amphi B", 0],
+  ["ses-8", "lundi", "14:30", "Réseaux", "TP", "Groupe 2", "Labo C-07", 0],
+  ["ses-9", "mardi", "08:00", "Bases de Données", "TD", "Groupe 1", "Salle B-06", 6],
+  ["ses-10", "mardi", "11:00", "Génie Logiciel", "CM", "Groupe 1", "Amphi B", 3],
+  ["ses-11", "mardi", "14:30", "Anglais technique", "TD", "Groupe 1", "Salle C-03", 7],
+  ["ses-12", "mercredi", "08:00", "Réseaux", "TD", "Groupe 1", "Salle B-04", 4],
+  ["ses-13", "mercredi", "11:00", "Réseaux", "CM", "Groupe 2", "Amphi A", 0],
+  ["ses-14", "mercredi", "14:30", "Algorithmique", "TP", "Groupe 1", "Labo C-05", 1],
+  ["ses-15", "jeudi", "08:00", "Génie Logiciel", "TP", "Groupe 1", "Labo C-07", 3],
+  ["ses-16", "jeudi", "09:30", "Algorithmique", "TD", "Groupe 2", "Salle B-04", 0],
+  ["ses-17", "jeudi", "13:00", "Communication professionnelle", "TD", "Groupe 1", "Salle A-05", 7],
+  ["ses-18", "jeudi", "16:00", "Réseaux", "TD", "Groupe 1", "Salle B-04", 0],
+];
+
+function buildSessions() {
+  return SESSION_SEEDS.map(
+    ([id, day, slot, module, type, group, room, teacherIndex]) => ({
+      id,
+      day,
+      slot,
+      module,
+      type,
+      promo: "Licence 3",
+      group,
+      room,
+      teacher: TEACHERS[teacherIndex],
+      status: "brouillon",
+    }),
+  );
+}
+
+function buildStudents(passwordHash) {
+  const rosters = {
+    "Groupe 1": [
+      ["202331045891", "Sadaoui Mohamed Chafik"],
+      ["202331045901", "Benali Amine"],
+      ["202331045912", "Cherif Salima"],
+      ["202331045923", "Khelifi Mehdi"],
+      ["202331045934", "Mansouri Nadia"],
+      ["202331045945", "Zerrouki Lila"],
+      ["202331045956", "Amrani Sofiane"],
+      ["202331045967", "Boudjema Yacine"],
+      ["202331045978", "Ouali Sarah"],
+      ["202331045989", "Lounis Amina"],
+    ],
+    "Groupe 2": [
+      ["202331045892", "Amrani Sofiane"],
+      ["202331045990", "Ait Saadi Rachid"],
+      ["202331045991", "Haddad Yasmine"],
+      ["202331046002", "Merzouki Lina"],
+      ["202331046003", "Taleb Omar"],
+      ["202331046004", "Saadi Ines"],
+      ["202331046005", "Bouzid Karim"],
+      ["202331046006", "Hamidi Nour"],
+      ["202331046007", "Benkhelifa Adam"],
+      ["202331046008", "Cherifi Rania"],
+    ],
+    "Groupe 3": [
+      ["202331046009", "Kaci Yanis"],
+      ["202331046010", "Meziane Lina"],
+      ["202331046011", "Bensalem Ilyes"],
+      ["202331046012", "Toumi Sabrina"],
+      ["202331046013", "Belkacem Anis"],
+      ["202331046014", "Djebbar Nour"],
+      ["202331046015", "Rahmani Sofiane"],
+      ["202331046016", "Kadri Malak"],
+      ["202331046017", "Benyoucef Walid"],
+      ["202331046018", "Slimani Amira"],
+    ],
+  };
+
+  return Object.entries(rosters).flatMap(([group, students]) =>
+    students.map(([matricule, name], index) => ({
+      id: `usr-${matricule}`,
+      matricule,
+      passwordHash,
+      role: "A1",
+      profile: "Étudiant",
+      name,
+      level: "Licence 3 — Informatique",
+      promo: "Licence 3",
+      group,
+      department: "Département Informatique",
+      specialty: "Informatique",
+      email: `${matricule}@etu.univ.dz`,
+      studentNumber: index + 1,
+    })),
+  );
+}
+
+function buildStaff(passwordHash) {
+  return [
+    {
+      id: "usr-ENS-2026-01",
+      matricule: "ENS-2026-01",
+      passwordHash,
+      role: "A2",
+      profile: "Enseignant",
+      name: "Dr. Amine Benali",
+      level: "Département Informatique",
+      promo: "Licence 3",
+      group: "Tous les groupes",
+      department: "Département Informatique",
+      specialty: "Informatique",
+      email: "amine.benali@univ.dz",
+    },
+    ...TEACHERS.slice(1).map((name, index) => ({
+      id: `usr-ENS-2026-0${index + 2}`,
+      matricule: `ENS-2026-0${index + 2}`,
+      passwordHash,
+      role: "A2",
+      profile: "Enseignant",
+      name,
+      level: "Département Informatique",
+      promo: "Licence 3",
+      group: "Tous les groupes",
+      department: "Département Informatique",
+      specialty: index === 7 ? "Mathématiques" : "Informatique",
+      email: `enseignant${index + 2}@univ.dz`,
+    })),
+    {
+      id: "usr-DEPT-2026-01",
+      matricule: "DEPT-2026-01",
+      passwordHash,
+      role: "N1",
+      profile: "Chef de département",
+      name: "Pr. Karim Mansouri",
+      level: "Département Informatique",
+      promo: "",
+      group: "",
+      department: "Département Informatique",
+      specialty: "Informatique",
+      email: "karim.mansouri@univ.dz",
+    },
+    {
+      id: "usr-FAC-2026-01",
+      matricule: "FAC-2026-01",
+      passwordHash,
+      role: "N2",
+      profile: "Doyen",
+      name: "Pr. Samira Boudiaf",
+      level: "Faculté des Sciences",
+      promo: "",
+      group: "",
+      department: "Faculté des Sciences",
+      specialty: "Informatique",
+      email: "samira.boudiaf@univ.dz",
+    },
+  ];
+}
+
+function buildAbsences() {
+  const base = [
+    ["abs-1", "202331045891", "Sadaoui Mohamed Chafik", "Groupe 1", "Algorithmique", "ses-1", "01 déc. 2026", "08:00 – 09:30"],
+    ["abs-2", "202331045891", "Sadaoui Mohamed Chafik", "Groupe 1", "Réseaux", "ses-5", "29 nov. 2026", "08:00 – 09:30"],
+    ["abs-3", "202331045891", "Sadaoui Mohamed Chafik", "Groupe 1", "Réseaux", "ses-12", "25 nov. 2026", "08:00 – 09:30"],
+    ["abs-4", "202331045891", "Sadaoui Mohamed Chafik", "Groupe 1", "Génie Logiciel", "ses-4", "24 nov. 2026", "16:00 – 17:30"],
+    ["abs-5", "202331045891", "Sadaoui Mohamed Chafik", "Groupe 1", "Génie Logiciel", "ses-10", "20 nov. 2026", "11:00 – 12:30"],
+    ["abs-6", "202331045901", "Benali Amine", "Groupe 1", "Algorithmique", "ses-1", "01 déc. 2026", "08:00 – 09:30"],
+    ["abs-7", "202331045901", "Benali Amine", "Groupe 1", "Algorithmique", "ses-2", "27 nov. 2026", "09:30 – 11:00"],
+    ["abs-8", "202331045892", "Amrani Sofiane", "Groupe 2", "Réseaux", "ses-8", "28 nov. 2026", "14:30 – 16:00"],
+  ];
+  return base.map(([id, studentMatricule, studentName, group, module, sessionId, date, slot]) => ({
+    id,
+    studentMatricule,
+    studentName,
+    group,
+    promo: "Licence 3",
+    module,
+    sessionId,
+    date,
+    slot,
+    status: "non_justifiee",
+    justificatif: null,
+  }));
+}
+
+export function seedData() {
+  const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
+
+  replaceCollection("users", [...buildStudents(passwordHash), ...buildStaff(passwordHash)]);
+  replaceCollection("faculties", [
+    { id: "fac-1", name: "Faculté des Sciences", dean: "Pr. Samira Boudiaf", code: "FAC-SCI" },
+  ]);
+  replaceCollection("departments", [
+    { id: "dep-1", name: "Département Informatique", code: "DEP-INFO", head: "Pr. Karim Mansouri" },
+    { id: "dep-2", name: "Département Mathématiques", code: "DEP-MATH", head: "Dr. Yacine Boudjema" },
+  ]);
+  replaceCollection("groups", [
+    { id: "grp-1", name: "Groupe 1", promo: "Licence 3", level: "Licence 3", department: "Département Informatique", studentCount: 10, specialty: "Informatique" },
+    { id: "grp-2", name: "Groupe 2", promo: "Licence 3", level: "Licence 3", department: "Département Informatique", studentCount: 10, specialty: "Informatique" },
+    { id: "grp-3", name: "Groupe 3", promo: "Licence 3", level: "Licence 3", department: "Département Informatique", studentCount: 10, specialty: "Informatique" },
+  ]);
+  replaceCollection("modules", MODULES);
+  replaceCollection("levels", LEVELS);
+  replaceCollection("sessions", buildSessions());
+  replaceCollection("rooms", ROOMS);
+  replaceCollection("absences", buildAbsences());
+  replaceCollection("announcements", [
+    {
+      id: "ann-1",
+      category: "Changement de salle",
+      promo: "Licence 3",
+      group: "Groupe 1",
+      message:
+        "Le TD d'algorithmique de jeudi est déplacé en salle B-04. Merci de prévenir votre groupe.",
+      author: "Dr. Amine Benali",
+      createdAt: "03 déc. 2026",
+      createdAtIso: "2026-12-03T09:00:00.000Z",
+    },
+  ]);
+  replaceCollection("resources", [
+    {
+      id: "res-1",
+      title: "Cours 1 — Complexité algorithmique",
+      module: "Algorithmique",
+      specialty: "Informatique",
+      promo: "Licence 3",
+      group: "Groupe 1",
+      type: "PDF",
+      size: "1,8 Mo",
+      fileName: "algo-cours1.pdf",
+      storedFileName: null,
+      mimeType: "application/pdf",
+      author: "Dr. Amine Benali",
+      version: 2,
+      createdAt: "03 déc. 2026",
+      history: [
+        { version: 1, date: "01 déc. 2026" },
+        { version: 2, date: "03 déc. 2026" },
+      ],
+    },
+    {
+      id: "res-2",
+      title: "TD 3 — Requêtes SQL avancées",
+      module: "Bases de Données",
+      specialty: "Informatique",
+      promo: "Licence 3",
+      group: "Tous les groupes",
+      type: "TD",
+      size: "640 Ko",
+      fileName: "bd-td3.pdf",
+      storedFileName: null,
+      mimeType: "application/pdf",
+      author: "Dr. Amine Benali",
+      version: 1,
+      createdAt: "01 déc. 2026",
+      history: [{ version: 1, date: "01 déc. 2026" }],
+    },
+    {
+      id: "res-3",
+      title: "TP 2 — Routage OSPF (Réservé Groupe 2)",
+      module: "Réseaux",
+      specialty: "Informatique",
+      promo: "Licence 3",
+      group: "Groupe 2",
+      type: "PDF",
+      size: "920 Ko",
+      fileName: "reseaux-tp2-g2.pdf",
+      storedFileName: null,
+      mimeType: "application/pdf",
+      author: "Dr. Amine Benali",
+      version: 1,
+      createdAt: "02 déc. 2026",
+      history: [{ version: 1, date: "02 déc. 2026" }],
+    },
+  ]);
+  replaceCollection("makeups", [
+    {
+      id: "rat-1",
+      module: "Algorithmique",
+      type: "TD",
+      promo: "Licence 3",
+      group: "Groupe 1",
+      teacher: "Dr. Amine Benali",
+      room: "Salle B-04",
+      day: "mardi",
+      date: "2026-12-08",
+      slot: "13:00",
+      slotLabel: "13:00 – 14:30",
+      reason: "Séance manquée pour cause de participation à un jury de projet.",
+      status: "pending",
+      createdAt: "01 déc. 2026",
+    },
+    {
+      id: "rat-2",
+      module: "Réseaux",
+      type: "TP",
+      promo: "Licence 3",
+      group: "Groupe 2",
+      teacher: "Dr. Amine Benali",
+      room: "Labo C-07",
+      day: "mercredi",
+      date: "2026-12-09",
+      slot: "14:30",
+      slotLabel: "14:30 – 16:00",
+      reason: "Report de la séance suite à une indisponibilité du laboratoire.",
+      status: "approved",
+      createdAt: "28 nov. 2026",
+    },
+  ]);
+  replaceCollection("exclusions", [
+    {
+      id: "exc-1",
+      studentMatricule: "202331045990",
+      studentName: "Ait Saadi Rachid",
+      group: "Groupe 2",
+      module: "Réseaux",
+      absenceCount: 3,
+      absenceRate: 20,
+      reason: "Seuil d'assiduité dépassé (3 absences non justifiées).",
+      status: "confirmed",
+      proposedAt: "30 nov. 2026 · 10:12",
+      decidedAt: "02 déc. 2026 · 15:40",
+      decisionNote: "Décision validée par la commission de faculté.",
+      verificationCode: "PV-R2Q7K9M1",
+      progresSynced: true,
+    },
+  ]);
+  replaceCollection("notifications", [
+    {
+      id: "notif-1",
+      targetRoles: ["A1", "A2", "N1"],
+      targetMatricule: null,
+      title: "Contrôle R13 actif",
+      message: "La salle Salle S-10 est actuellement marquée en maintenance dans R13.",
+      createdAt: "03 déc. 2026 · 08:15",
+      createdAtIso: "2026-12-03T08:15:00.000Z",
+      readBy: [],
+    },
+    {
+      id: "notif-2",
+      targetRoles: ["N1"],
+      targetMatricule: null,
+      title: "Demande de rattrapage",
+      message: "Dr. Amine Benali a soumis une demande de rattrapage en Algorithmique (Groupe 1).",
+      createdAt: "01 déc. 2026 · 14:20",
+      createdAtIso: "2026-12-01T14:20:00.000Z",
+      readBy: [],
+    },
+  ]);
+  replaceCollection("audit", [
+    {
+      id: "aud-1",
+      action: "SEED",
+      actor: "SYSTEM",
+      actorRole: "SYSTEM",
+      target: "database",
+      detail: "Amorçage initial de la base PUI — R2 Pédagogie.",
+      createdAt: new Date().toISOString(),
+    },
+  ]);
+  replaceCollection("qrSessions", []);
+  replaceCollection("attendance", []);
+  replaceCollection("idempotency", []);
+  replaceCollection("transmissions", []);
+  replaceCollection("meta", [
+    { id: "meta-edt", key: "edtStatus", value: "brouillon" },
+    { id: "meta-threshold", key: "absenceThreshold", value: 3 },
+    { id: "meta-seeded", key: "seededAt", value: new Date().toISOString() },
+  ]);
+}
+
+export function seedIfEmpty() {
+  if (list("users").length > 0) return false;
+  seedData();
+  return true;
+}
+
+export const DEMO_ACCOUNTS = [
+  {
+    matricule: "202331045891",
+    password: DEMO_PASSWORD,
+    role: "A1",
+    label: "Étudiant (A1) — Groupe 1",
+  },
+  {
+    matricule: "202331045892",
+    password: DEMO_PASSWORD,
+    role: "A1",
+    label: "Étudiant (A1) — Groupe 2",
+  },
+  {
+    matricule: "ENS-2026-01",
+    password: DEMO_PASSWORD,
+    role: "A2",
+    label: "Enseignant (A2)",
+  },
+  {
+    matricule: "DEPT-2026-01",
+    password: DEMO_PASSWORD,
+    role: "N1",
+    label: "Chef de département (N1)",
+  },
+  {
+    matricule: "FAC-2026-01",
+    password: DEMO_PASSWORD,
+    role: "N2",
+    label: "Doyen / Faculté (N2)",
+  },
+];

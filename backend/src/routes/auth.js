@@ -1,0 +1,55 @@
+import express from "express";
+import bcrypt from "bcryptjs";
+import { find, list } from "../db.js";
+import { publicUser, requireAuth, signToken } from "../auth.js";
+import { DEMO_ACCOUNTS } from "../seed.js";
+import { recordAudit } from "../audit.js";
+
+const router = express.Router();
+
+router.get("/demo-accounts", (_req, res) => {
+  res.json(DEMO_ACCOUNTS);
+});
+
+router.post("/login", (req, res) => {
+  const { matricule, password } = req.body ?? {};
+  if (!matricule || !password) {
+    return res
+      .status(400)
+      .json({ error: "Matricule et mot de passe requis." });
+  }
+  const user = find(
+    "users",
+    (item) =>
+      item.matricule.toLowerCase() === String(matricule).trim().toLowerCase(),
+  );
+  if (!user || !bcrypt.compareSync(String(password), user.passwordHash)) {
+    return res.status(401).json({ error: "INVALID_CREDENTIALS" });
+  }
+  const token = signToken(user);
+  req.user = user;
+  recordAudit({
+    req,
+    action: "AUTH_LOGIN",
+    target: user.matricule,
+    detail: `Connexion réussie (${user.role}).`,
+  });
+  return res.json({
+    token,
+    user: publicUser(user),
+    expiresIn: 8 * 3600,
+  });
+});
+
+router.get("/me", requireAuth, (req, res) => {
+  res.json({ user: publicUser(req.user) });
+});
+
+router.get("/users", requireAuth, (req, res) => {
+  if (!["N1", "N2"].includes(req.user.role)) {
+    return res.status(403).json({ error: "Accès refusé." });
+  }
+  res.json(list("users").map(publicUser));
+});
+
+export default router;

@@ -1,0 +1,818 @@
+openapi: 3.0.3
+info:
+  title: PUI — R2 Pédagogie API
+  version: 1.0.0
+  description: |
+    API REST du Portail Universitaire Interactif — R2 Pédagogie.
+
+    Rôles : `A1` étudiant, `A2` enseignant, `N1` chef de département, `N2` doyen.
+    Authentification par JWT (`Authorization: Bearer <token>`).
+    En l'absence de variables Firebase, l'API utilise un stockage JSON local et
+    s'amorce automatiquement avec un jeu de démonstration.
+servers:
+  - url: http://localhost:8000
+    description: Développement local
+tags:
+  - name: Auth
+  - name: Emploi du temps (M1 / W1)
+  - name: Présences & QR (M2 / W2)
+  - name: Ressources (M3)
+  - name: Pédagogie (W3 / W4)
+  - name: Notifications
+  - name: PROGRES
+  - name: Exports
+  - name: Audit
+  - name: Mocks
+security:
+  - bearerAuth: []
+paths:
+  /api/health:
+    get:
+      tags: [Auth]
+      security: []
+      summary: État de l'API
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  mode: { type: string, example: json }
+                  timestamp: { type: string, format: date-time }
+  /api/auth/demo-accounts:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Comptes de démonstration
+      responses:
+        "200":
+          description: Liste des comptes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    matricule: { type: string }
+                    password: { type: string }
+                    role: { type: string, enum: [A1, A2, N1, N2] }
+                    label: { type: string }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Connexion et émission du JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [matricule, password]
+              properties:
+                matricule: { type: string, example: "202331045891" }
+                password: { type: string, example: demo1234 }
+      responses:
+        "200":
+          description: Jeton et profil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Identifiants invalides
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, example: INVALID_CREDENTIALS }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Profil du jeton courant
+      responses:
+        "200":
+          description: Profil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+  /api/sessions:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Lister les séances
+      parameters:
+        - { in: query, name: promo, schema: { type: string } }
+        - { in: query, name: group, schema: { type: string } }
+        - { in: query, name: teacher, schema: { type: string } }
+        - { in: query, name: day, schema: { type: string } }
+      responses:
+        "200":
+          description: Séances visibles pour le rôle
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Session" }
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Créer une séance (N1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionInput" }
+      responses:
+        "201":
+          description: Séance créée
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "403":
+          description: Rôle insuffisant
+        "409":
+          description: Conflit E-02 ou EDT verrouillé E-06
+  /api/sessions/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Détail d'une séance
+      responses:
+        "200":
+          description: Séance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+    put:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Modifier une séance (N1)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionInput" }
+      responses:
+        "200": { description: Séance modifiée }
+        "409": { description: Conflit ou EDT verrouillé }
+    delete:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Supprimer une séance (N1)
+      responses:
+        "200": { description: Supprimée }
+        "409": { description: EDT verrouillé }
+  /api/sessions/validate:
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Vérifier conflits et R13 sur un brouillon (N1)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                promo: { type: string }
+                sessions:
+                  type: array
+                  items: { $ref: "#/components/schemas/SessionInput" }
+      responses:
+        "200": { description: Validation OK }
+        "409": { description: Conflit détecté }
+  /api/sessions/bulk:
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Enregistrer l'EDT complet d'un niveau (N1)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                levelId: { type: string }
+                levelName: { type: string }
+                sessions:
+                  type: array
+                  items: { $ref: "#/components/schemas/SessionInput" }
+      responses:
+        "200": { description: Enregistré }
+        "409": { description: Conflit ou verrou }
+  /api/sessions/publish:
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Publier et verrouiller l'EDT d'un niveau (N1)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                levelId: { type: string, example: lvl-l3 }
+                levelName: { type: string, example: Licence 3 }
+      responses:
+        "200": { description: Publié }
+        "409": { description: Déjà publié / aucune séance }
+  /api/sessions/meta/status:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: État de publication global et par niveau
+      responses:
+        "200": { description: Statuts }
+  /api/levels:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Niveaux académiques
+      responses:
+        "200": { description: Liste des niveaux }
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Créer un niveau (N1)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, example: Licence 4 }
+                group: { type: string, example: Groupe 1 }
+      responses:
+        "201": { description: Créé }
+  /api/levels/{id}/groups:
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Ajouter un groupe à un niveau (N1)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group: { type: string, example: Groupe 4 }
+      responses:
+        "200": { description: Niveau mis à jour }
+  /api/rooms:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Référentiel des salles (R13)
+      responses:
+        "200": { description: Salles }
+  /api/rooms/{code}:
+    patch:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Basculer la disponibilité d'une salle (N1)
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string, example: Salle S-10 } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [available, maintenance] }
+      responses:
+        "200": { description: Salle mise à jour }
+  /api/attendance/sessions/{sessionId}/qr:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Émettre un QR signé (A2/N1, validité 60 s)
+      parameters:
+        - { in: path, name: sessionId, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: QR émis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+                  token: { type: string }
+                  expiresAt: { type: integer }
+                  ttlSeconds: { type: integer, example: 60 }
+                  qrPayload: { type: string }
+        "403": { description: Séance non assignée }
+        "409": { description: Appel clôturé }
+  /api/attendance/scan:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Valider un scan étudiant (A1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string, example: "SES-1-AB12CD34.EF56" }
+      responses:
+        "200": { description: Présence enregistrée }
+        "400": { description: QR invalide ou expiré }
+        "403": { description: Groupe non concerné (P-02) }
+  /api/attendance/sessions/{sessionId}:
+    get:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Feuille d'appel d'une séance (A2/N1)
+      parameters:
+        - { in: path, name: sessionId, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Feuille d'appel }
+  /api/attendance/sessions/{sessionId}/mark:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Pointer manuellement un étudiant (A2/N1)
+      parameters:
+        - { in: path, name: sessionId, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                studentId: { type: string }
+                status: { type: string, enum: [present, absent, pending] }
+      responses:
+        "200": { description: Pointage enregistré }
+  /api/attendance/sessions/{sessionId}/close:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Clôturer l'appel, créer les absences et alertes de seuil
+      parameters:
+        - { in: path, name: sessionId, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                records:
+                  type: object
+                  additionalProperties: { type: string }
+      responses:
+        "200": { description: Appel clôturé }
+  /api/absences:
+    get:
+      tags: [Présences & QR (M2 / W2)]
+      summary: "Lister les absences (A1 : les siennes)"
+      responses:
+        "200": { description: Absences }
+  /api/absences/stats/{matricule}:
+    get:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Statistiques d'assiduité par module
+      parameters:
+        - { in: path, name: matricule, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Statistiques et seuil }
+  /api/absences/{id}/justificatif:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Déposer un justificatif (A1, multipart)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                note: { type: string }
+      responses:
+        "201": { description: Justificatif déposé }
+  /api/absences/{id}/review:
+    post:
+      tags: [Présences & QR (M2 / W2)]
+      summary: Accepter ou refuser un justificatif (N1)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision: { type: string, enum: [accept, reject] }
+                reason: { type: string }
+      responses:
+        "200": { description: Décision enregistrée }
+  /api/resources:
+    get:
+      tags: [Ressources (M3)]
+      summary: Lister les ressources accessibles
+      parameters:
+        - { in: query, name: module, schema: { type: string } }
+        - { in: query, name: group, schema: { type: string } }
+        - { in: query, name: type, schema: { type: string } }
+      responses:
+        "200": { description: Ressources }
+    post:
+      tags: [Ressources (M3)]
+      summary: Publier une ressource (A2/N1, multipart, 20 Mo max)
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, module]
+              properties:
+                title: { type: string }
+                module: { type: string }
+                type: { type: string }
+                promo: { type: string }
+                group: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: Ressource publiée }
+        "413": { description: Fichier > 20 Mo }
+  /api/resources/{id}:
+    get:
+      tags: [Ressources (M3)]
+      summary: Métadonnées d'une ressource
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Ressource }
+        "403":
+          description: Étudiant non inscrit au module
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "Accès refusé : vous n'êtes pas inscrit à ce module"
+  /api/resources/{id}/versions:
+    post:
+      tags: [Ressources (M3)]
+      summary: Ajouter une version (A2/N1, multipart)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: Version ajoutée }
+  /api/resources/{id}/download:
+    get:
+      tags: [Ressources (M3)]
+      summary: Télécharger une ressource (contrôle M3 strict)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Fichier PDF / PPT / MP4
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403":
+          description: Accès refusé M3
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "Accès refusé : vous n'êtes pas inscrit à ce module"
+        "404": { description: Ressource introuvable }
+  /api/announcements:
+    get:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Annonces visibles
+      responses:
+        "200": { description: Annonces }
+    post:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Publier une annonce (A2/N1)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                category: { type: string }
+                message: { type: string }
+                promo: { type: string }
+                group: { type: string }
+      responses:
+        "201": { description: Annonce publiée }
+  /api/makeups:
+    get:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Demandes de rattrapage
+      responses:
+        "200": { description: Demandes }
+    post:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Demander un rattrapage (A2 / W4)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                module: { type: string }
+                type: { type: string }
+                group: { type: string }
+                date: { type: string }
+                slot: { type: string }
+                room: { type: string }
+                reason: { type: string }
+      responses:
+        "201": { description: Demande créée }
+  /api/makeups/{id}/review:
+    post:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Valider ou refuser un rattrapage (N1)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+      responses:
+        "200": { description: Décision traitée }
+        "409": { description: Conflit E-02 }
+  /api/exclusions:
+    get:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Exclusions visibles selon le rôle
+      responses:
+        "200": { description: Exclusions }
+    post:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Proposer une exclusion (N1 / W3)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                studentMatricule: { type: string }
+                module: { type: string }
+                absenceCount: { type: integer }
+                reason: { type: string }
+      responses:
+        "201": { description: Proposition créée }
+  /api/exclusions/{id}/decision:
+    post:
+      tags: [Pédagogie (W3 / W4)]
+      summary: Confirmer ou rejeter une exclusion (N2)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision: { type: string, enum: [confirm, reject] }
+                note: { type: string }
+      responses:
+        "200": { description: Décision enregistrée }
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: Notifications du profil courant
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Notification" }
+  /api/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Marquer toutes les notifications comme lues
+      responses:
+        "200": { description: OK }
+  /api/notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: Marquer une notification comme lue
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /api/progres/transmissions:
+    get:
+      tags: [PROGRES]
+      summary: Historique des transmissions (N1/N2)
+      responses:
+        "200": { description: Transmissions }
+    post:
+      tags: [PROGRES]
+      summary: Transmettre les décisions à PROGRES (N1, idempotent)
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Transmission effectuée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: Transmis }
+                  idempotent: { type: boolean }
+                  transmissionId: { type: string }
+                  count: { type: integer }
+                  message: { type: string }
+        "200":
+          description: Rejeu idempotent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "Transmis — Idempotent" }
+                  idempotent: { type: boolean, example: true }
+  /api/exports/edt.pdf:
+    get:
+      tags: [Exports]
+      summary: Exporter l'EDT en PDF
+      parameters:
+        - { in: query, name: promo, schema: { type: string } }
+        - { in: query, name: group, schema: { type: string } }
+        - { in: query, name: teacher, schema: { type: string } }
+      responses:
+        "200":
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /api/exports/edt.ics:
+    get:
+      tags: [Exports]
+      summary: Exporter l'EDT au format iCalendar
+      parameters:
+        - { in: query, name: promo, schema: { type: string } }
+        - { in: query, name: group, schema: { type: string } }
+        - { in: query, name: teacher, schema: { type: string } }
+      responses:
+        "200":
+          description: Fichier ICS
+          content:
+            text/calendar:
+              schema: { type: string }
+  /api/exports/exclusions/{id}.pdf:
+    get:
+      tags: [Exports]
+      summary: PV d'exclusion PDF avec QR de vérification (N1/N2)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: PDF avec QR
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /api/audit:
+    get:
+      tags: [Audit]
+      summary: Journal d'audit W1–W4 (N1/N2)
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, default: 50 } }
+      responses:
+        "200": { description: Entrées d'audit }
+  /mock/r13/salles/disponibilite:
+    get:
+      tags: [Mocks]
+      security: []
+      summary: Mock R13 — disponibilité des salles
+      responses:
+        "200":
+          description: Disponibilités
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string, example: R13 }
+                  checkedAt: { type: string, format: date-time }
+                  total: { type: integer }
+                  available: { type: integer }
+                  maintenance: { type: integer }
+                  rooms:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        status: { type: string }
+                        available: { type: boolean }
+                        note: { type: string, nullable: true }
+  /mock/progres/groupes:
+    get:
+      tags: [Mocks]
+      security: []
+      summary: Mock PROGRES — groupes pédagogiques
+      responses:
+        "200": { description: Groupes }
+  /mock/progres/absences:
+    post:
+      tags: [Mocks]
+      security: []
+      summary: Mock PROGRES — réception idempotente d'une absence
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [matricule, module, date]
+              properties:
+                matricule: { type: string }
+                module: { type: string }
+                date: { type: string }
+                justified: { type: boolean }
+      responses:
+        "201": { description: Reçue }
+        "200": { description: Rejeu idempotent }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        matricule: { type: string }
+        role: { type: string, enum: [A1, A2, N1, N2] }
+        profile: { type: string }
+        name: { type: string }
+        level: { type: string }
+        promo: { type: string }
+        group: { type: string }
+        department: { type: string }
+        specialty: { type: string }
+        email: { type: string }
+    Session:
+      type: object
+      properties:
+        id: { type: string }
+        day: { type: string, enum: [dimanche, lundi, mardi, mercredi, jeudi] }
+        slot: { type: string, example: "08:00" }
+        module: { type: string }
+        type: { type: string, enum: [CM, TD, TP] }
+        promo: { type: string }
+        group: { type: string }
+        room: { type: string }
+        teacher: { type: string }
+        status: { type: string, enum: [brouillon, publiee, rattrapage] }
+    SessionInput:
+      type: object
+      required: [day, slot, module, group, room, teacher]
+      properties:
+        day: { type: string }
+        slot: { type: string }
+        module: { type: string }
+        type: { type: string }
+        promo: { type: string }
+        group: { type: string }
+        room: { type: string }
+        teacher: { type: string }
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        targetRoles:
+          type: array
+          items: { type: string }
+        targetMatricule: { type: string, nullable: true }
+        title: { type: string }
+        message: { type: string }
+        createdAt: { type: string }
+        readBy:
+          type: array
+          items: { type: string }
