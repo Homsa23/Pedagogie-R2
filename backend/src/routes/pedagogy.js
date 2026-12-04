@@ -15,6 +15,7 @@ import {
   slotRangeLabel,
   validateSessionCandidate,
 } from "../helpers.js";
+import { WISH_MESSAGES, hasValidWish } from "../wishLogic.js";
 
 const router = express.Router();
 
@@ -99,6 +100,10 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
     return res.status(403).json({
       error: "Accès refusé : un enseignant ne peut demander un rattrapage que pour lui-même.",
     });
+  }
+  // Prérequis M0 : vœux (≥ 3 modules + créneaux) transmis au chef de département.
+  if (!hasValidWish(list("wishes"), req.user.matricule)) {
+    return res.status(409).json({ error: WISH_MESSAGES.prerequisite, code: "WISH_REQUIRED" });
   }
   const request = insert("makeups", {
     module: body.module,

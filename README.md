@@ -74,7 +74,9 @@ Mot de passe unique : **`demo1234`**
 | --- | --- | --- |
 | A1 | `202331045891` | Étudiant — Licence 3 · Groupe 1 |
 | A1 | `202331045892` | Étudiant — Licence 3 · Groupe 2 |
-| A2 | `ENS-2026-01` | Dr. Amine Benali — Enseignant |
+| A2 | `ENS-2026-01` | Dr. Amine Benali — Enseignant (aucun vœu soumis : rattrapages bloqués jusqu'à l'étape 1) |
+| A2 | `ENS-2026-09` | Dr. Nadia Khelifi — vœux en attente |
+| A2 | `ENS-2026-10` | Pr. Rachid Meziane — vœux en attente |
 | N1 | `DEPT-2026-01` | Pr. Karim Mansouri — Chef de département |
 | N2 | `FAC-2026-01` | Pr. Samira Boudiaf — Doyen |
 | N3 | `REC-2026-01` | Pr. Abdelkader Belkacem — Recteur (supervision, lecture seule) |

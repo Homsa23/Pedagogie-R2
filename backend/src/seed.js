@@ -71,6 +71,129 @@ const MODULES = [
   },
 ];
 
+/** Catalogue des autres années (L1, L2, M1, M2) — liste « Modules par année » (M0). */
+const CATALOG_MODULES = [
+  ["mod-7", "INF 101", "Algorithmique 1", "Licence 1", 54, 18, ["CM", "TD", "TP"]],
+  ["mod-8", "MAT 101", "Analyse 1", "Licence 1", 54, 18, ["CM", "TD"]],
+  ["mod-9", "INF 102", "Architecture des ordinateurs", "Licence 1", 45, 15, ["CM", "TD", "TP"]],
+  ["mod-10", "INF 201", "Structures de données", "Licence 2", 54, 18, ["CM", "TD", "TP"]],
+  ["mod-11", "INF 202", "Systèmes d'information", "Licence 2", 45, 15, ["CM", "TD"]],
+  ["mod-12", "MAT 201", "Logique mathématique", "Licence 2", 36, 12, ["CM", "TD"]],
+  ["mod-13", "INF 401", "Compilation avancée", "Master 1", 45, 15, ["CM", "TD", "TP"]],
+  ["mod-14", "INF 402", "Systèmes distribués", "Master 1", 45, 15, ["CM", "TD", "TP"]],
+  ["mod-15", "INF 403", "Sécurité informatique", "Master 1", 45, 15, ["CM", "TD", "TP"]],
+  ["mod-16", "INF 501", "Cloud Computing", "Master 2", 45, 15, ["CM", "TP"]],
+  ["mod-17", "INF 502", "Projet de fin d'études", "Master 2", 30, 10, ["TD"]],
+].map(([id, code, name, promo, hours, totalSessions, types]) => ({
+  id,
+  code,
+  name,
+  specialty: "Informatique",
+  promo,
+  hours,
+  totalSessions,
+  types,
+}));
+
+/** Enseignants ajoutés pour la démonstration des vœux (M0). */
+const WISH_TEACHERS = [
+  ["ENS-2026-09", "Dr. Nadia Khelifi", "nadia.khelifi@univ.dz"],
+  ["ENS-2026-10", "Pr. Rachid Meziane", "rachid.meziane@univ.dz"],
+];
+
+function buildWishTeachers(passwordHash) {
+  return WISH_TEACHERS.map(([matricule, name, email]) => ({
+    id: `usr-${matricule}`,
+    matricule,
+    passwordHash,
+    role: "A2",
+    profile: "Enseignant",
+    name,
+    level: "Département Informatique",
+    promo: "Licence 3",
+    group: "Tous les groupes",
+    department: "Département Informatique",
+    specialty: "Informatique",
+    email,
+  }));
+}
+
+/**
+ * Vœux de démonstration : deux propositions en attente (Khelifi, Meziane)
+ * et une approuvée (Cherif). Dr. Amine Benali (ENS-2026-01) n'a encore rien
+ * soumis : il peut tester la saisie, et ses rattrapages restent bloqués.
+ */
+function buildSeedWishes() {
+  const all = [...MODULES, ...CATALOG_MODULES];
+  const choice = (name, type, rank) => {
+    const module = all.find((item) => item.name === name);
+    return { moduleId: module.id, moduleName: name, year: module.promo, type, rank };
+  };
+  const slot = (day, time) => ({ day, slot: time });
+  const createdAt = "2026-12-01T09:00:00.000Z";
+  return [
+    {
+      id: "wish-seed-khelifi",
+      teacherMatricule: "ENS-2026-09",
+      teacherName: "Dr. Nadia Khelifi",
+      choices: [
+        choice("Bases de Données", "CM", 1),
+        choice("Systèmes d'information", "TD", 2),
+        choice("Cloud Computing", "CM", 3),
+        choice("Sécurité informatique", "TD", 4),
+      ],
+      preferredSlots: [slot("dimanche", "08:00"), slot("mardi", "09:30"), slot("mercredi", "11:00")],
+      unavailableSlots: [slot("jeudi", "16:00")],
+      note: "Disponible de préférence en matinée.",
+      status: "pending",
+    },
+    {
+      id: "wish-seed-meziane",
+      teacherMatricule: "ENS-2026-10",
+      teacherName: "Pr. Rachid Meziane",
+      choices: [
+        choice("Algorithmique 1", "CM", 1),
+        choice("Structures de données", "CM", 2),
+        choice("Algorithmique", "CM", 3),
+        choice("Compilation avancée", "CM", 4),
+      ],
+      preferredSlots: [slot("lundi", "08:00"), slot("mercredi", "08:00"), slot("jeudi", "09:30")],
+      unavailableSlots: [],
+      note: "",
+      status: "pending",
+    },
+    {
+      id: "wish-seed-cherif",
+      teacherMatricule: "ENS-2026-02",
+      teacherName: "Mme Salima Cherif",
+      choices: [
+        choice("Algorithmique", "TD", 1),
+        choice("Analyse 1", "TD", 2),
+        choice("Logique mathématique", "TD", 3),
+      ],
+      preferredSlots: [slot("dimanche", "09:30"), slot("mercredi", "14:30")],
+      unavailableSlots: [],
+      note: "",
+      status: "approved",
+      decidedBy: "Pr. Karim Mansouri",
+      decidedAt: "02 déc. 2026 · 10:00",
+    },
+  ].map((wish) => ({
+    department: "Département Informatique",
+    approvedModules:
+      wish.status === "approved"
+        ? wish.choices.map(({ moduleId, moduleName, year, type }) => ({ moduleId, moduleName, year, type }))
+        : [],
+    assignedModules: [],
+    decisionNote: "",
+    decidedBy: null,
+    decidedAt: null,
+    createdAt,
+    updatedAt: createdAt,
+    ...wish,
+  }));
+}
+
 const ROOMS = [
   { id: "room-1", code: "Amphi A", type: "Amphi", building: "Bloc A", capacity: 180, status: "available", note: "" },
   { id: "room-2", code: "Amphi B", type: "Amphi", building: "Bloc B", capacity: 160, status: "available", note: "" },
@@ -267,6 +390,7 @@ function buildStaff(passwordHash) {
       email: "samira.boudiaf@univ.dz",
     },
     buildRector(passwordHash),
+    ...buildWishTeachers(passwordHash),
   ];
 }
 
@@ -366,6 +490,24 @@ export function ensureSeedExtensions() {
     added.push("messages de démonstration");
   }
 
+  // Vœux (M0) : catalogue multi-années, enseignants et propositions de démo.
+  if (!find("meta", (item) => item.key === "wishesSeeded")) {
+    const knownModules = new Set(list("modules").map((item) => item.name));
+    CATALOG_MODULES.filter((item) => !knownModules.has(item.name)).forEach((item) =>
+      insert("modules", item),
+    );
+    const hash = bcrypt.hashSync(DEMO_PASSWORD, 10);
+    buildWishTeachers(hash)
+      .filter((user) => !find("users", (item) => item.matricule === user.matricule))
+      .forEach((user) => insert("users", user));
+    const knownWishes = new Set(list("wishes").map((item) => item.teacherMatricule));
+    buildSeedWishes()
+      .filter((wish) => !knownWishes.has(wish.teacherMatricule))
+      .forEach((wish) => insert("wishes", wish));
+    insert("meta", { id: "meta-wishes", key: "wishesSeeded", value: true });
+    added.push("catalogue L1–M2 et vœux enseignants de démonstration");
+  }
+
   return added;
 }
 
@@ -414,7 +556,9 @@ export function seedData() {
     { id: "grp-2", name: "Groupe 2", promo: "Licence 3", level: "Licence 3", department: "Département Informatique", studentCount: 10, specialty: "Informatique" },
     { id: "grp-3", name: "Groupe 3", promo: "Licence 3", level: "Licence 3", department: "Département Informatique", studentCount: 10, specialty: "Informatique" },
   ]);
-  replaceCollection("modules", MODULES);
+  replaceCollection("modules", [...MODULES, ...CATALOG_MODULES]);
+  replaceCollection("wishes", buildSeedWishes());
+  replaceCollection("moduleAssignments", []);
   replaceCollection("levels", LEVELS);
   replaceCollection("sessions", buildSessions());
   replaceCollection("rooms", ROOMS);
@@ -582,6 +726,7 @@ export function seedData() {
     { id: "meta-threshold", key: "absenceThreshold", value: 3 },
     { id: "meta-seeded", key: "seededAt", value: new Date().toISOString() },
     { id: "meta-messages", key: "messagesSeeded", value: true },
+    { id: "meta-wishes", key: "wishesSeeded", value: true },
   ]);
 }
 
@@ -609,6 +754,18 @@ export const DEMO_ACCOUNTS = [
     password: DEMO_PASSWORD,
     role: "A2",
     label: "Enseignant (A2)",
+  },
+  {
+    matricule: "ENS-2026-09",
+    password: DEMO_PASSWORD,
+    role: "A2",
+    label: "Enseignante (A2) — vœux en attente",
+  },
+  {
+    matricule: "ENS-2026-10",
+    password: DEMO_PASSWORD,
+    role: "A2",
+    label: "Enseignant (A2) — vœux en attente",
   },
   {
     matricule: "DEPT-2026-01",

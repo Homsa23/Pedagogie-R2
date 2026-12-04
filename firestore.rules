@@ -11,6 +11,7 @@ rules_version = '2';
 //    matricule  : identifiant institutionnel
 //    name       : nom affiché (sert à la propriété des séances A2)
 //    promo, group : inscription pédagogique (A1)
+//    wishId     : proposition de vœux de l'enseignant (A2, prérequis W4)
 // ============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -111,11 +112,44 @@ service cloud.firestore {
     }
 
     // ---------- W4 · Rattrapages (A2 demande pour lui-même, N1 instruit) ----------
+    // ---------- M0 · Vœux enseignants (≥ 3 modules) et attribution des modules ----------
+    function hasValidWish() {
+      return exists(/databases/$(database)/documents/wishes/$(request.auth.token.wishId))
+          && get(/databases/$(database)/documents/wishes/$(request.auth.token.wishId)).data.teacherMatricule == me()
+          && get(/databases/$(database)/documents/wishes/$(request.auth.token.wishId)).data.status != 'rejected';
+    }
+    match /wishes/{id} {
+      allow read: if (isTeacher() && resource.data.teacherMatricule == me()) || supervision();
+      allow create: if isTeacher()
+                    && request.resource.data.teacherMatricule == me()
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.choices.size() >= 3
+                    && request.resource.data.preferredSlots.size() >= 1;
+      // Nouvelle version par l'enseignant (repasse « pending ») ou décision N1.
+      allow update: if (isTeacher()
+                        && resource.data.teacherMatricule == me()
+                        && request.resource.data.teacherMatricule == me()
+                        && request.resource.data.status == 'pending'
+                        && request.resource.data.choices.size() >= 3
+                        && request.resource.data.preferredSlots.size() >= 1)
+                    || (isN1()
+                        && request.resource.data.status in ['approved', 'reassigned', 'rejected']
+                        && changes(['status', 'approvedModules', 'assignedModules', 'decisionNote',
+                                    'decidedBy', 'decidedAt', 'updatedAt']));
+      allow delete: if false;
+    }
+    match /moduleAssignments/{id} {
+      allow read: if supervision() || (isTeacher() && resource.data.teacherMatricule == me());
+      allow write: if isN1();
+    }
+
     match /makeups/{id} {
       allow read: if (isStudent() && resource.data.group == myGroup() && resource.data.status == 'approved')
                   || (isTeacher() && resource.data.teacher == myName())
                   || supervision();
+      // Prérequis M0 : l'enseignant doit avoir transmis ses vœux (claim wishId).
       allow create: if isTeacher()
+                    && hasValidWish()
                     && request.resource.data.teacher == myName()
                     && request.resource.data.status == 'pending';
       allow update: if isN1()

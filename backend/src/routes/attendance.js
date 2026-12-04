@@ -431,7 +431,11 @@ router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES),
   ) {
     return res.status(403).json({ error: "Accès refusé." });
   }
-  const modules = list("modules");
+  // Seuls les modules de la promo de l'étudiant (le catalogue couvre L1 → M2).
+  const student = find("users", (item) => item.matricule === req.params.matricule);
+  const modules = list("modules").filter(
+    (mod) => !student?.promo || !mod.promo || mod.promo === student.promo,
+  );
   const records = filter(
     "absences",
     (item) => item.studentMatricule === req.params.matricule,

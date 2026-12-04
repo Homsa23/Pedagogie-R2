@@ -17,6 +17,7 @@ import { TEACHERS, useAppData } from "./AppData";
 import { BottomTabBar, PortalHeader, secondaryButtonClasses } from "./PortalShared";
 import { MessagesTab } from "./Messaging";
 import { ProgresSummaryPanel } from "./ProgresGrades";
+import { WishSupervisionSummary } from "./WishesPanels";
 
 const RECTOR_TABS = [
   { id: "supervision", label: "Supervision", icon: Eye },
@@ -345,6 +346,8 @@ function RectorSupervisionTab({ user }) {
       <div className="mt-4">
         <ProgresSummaryPanel user={user} />
       </div>
+
+      <WishSupervisionSummary />
     </>
   );
 }

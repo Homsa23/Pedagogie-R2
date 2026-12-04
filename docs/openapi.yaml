@@ -20,6 +20,7 @@ tags:
   - name: Présences & QR (M2 / W2)
   - name: Ressources (M3)
   - name: Pédagogie (W3 / W4)
+  - name: Vœux & attribution des modules (M0)
   - name: Notifications
   - name: PROGRES
   - name: Messagerie
@@ -538,6 +539,10 @@ paths:
                 reason: { type: string }
       responses:
         "201": { description: Demande créée }
+        "409":
+          description: >-
+            Prérequis M0 non rempli (code WISH_REQUIRED) — « Veuillez d'abord soumettre votre
+            proposition d'au moins 3 modules et créneaux au chef de département. »
   /api/makeups/{id}/review:
     post:
       tags: [Pédagogie (W3 / W4)]
@@ -554,6 +559,124 @@ paths:
       responses:
         "200": { description: Décision traitée }
         "409": { description: Conflit E-02 }
+  /api/wishes:
+    get:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Propositions de vœux (A2 les siennes, N1 son département, N2/N3 toutes)
+      responses:
+        "200":
+          description: Propositions
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Wish" } }
+        "403": { description: Rôle A1 / A3 }
+    post:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Soumettre (ou remplacer) sa proposition — A2 uniquement
+      description: >-
+        Au moins 3 modules distincts et au moins un créneau souhaité. La proposition repasse
+        « pending », N1 est notifié, audit WISH_SUBMIT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WishInput" }
+      responses:
+        "201": { description: Proposition créée }
+        "200": { description: Proposition remplacée (nouvelle version) }
+        "400": { description: "« Vous devez sélectionner au moins 3 modules. » / « Veuillez choisir au moins un créneau horaire qui vous convient. »" }
+        "403": { description: Rôle non A2 }
+  /api/wishes/modules-by-year:
+    get:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Modules groupés par année (L1 → M2) avec enseignant affecté et candidats classés
+      description: A2 reçoit le catalogue sans les vœux des collègues.
+      parameters:
+        - { in: query, name: year, schema: { type: string, example: L1 } }
+      responses:
+        "200":
+          description: Catalogue par année
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  years: { type: array, items: { $ref: "#/components/schemas/ModuleYear" } }
+  /api/wishes/{id}/decision:
+    post:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Décision du chef de département (N1 uniquement)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reassign, modify, reject] }
+                reason: { type: string, description: "Obligatoire (≥ 4 caractères) pour reassign / reject" }
+                assignedModules:
+                  type: array
+                  description: Obligatoire pour reassign
+                  items: { $ref: "#/components/schemas/ModuleRef" }
+                approvedModules:
+                  type: array
+                  items: { $ref: "#/components/schemas/ModuleRef" }
+      responses:
+        "200": { description: "Décision enregistrée, enseignant notifié, audit WISH_APPROVE / WISH_REASSIGN / WISH_REJECT" }
+        "400": { description: Motif ou module manquant }
+        "403": { description: Rôle non N1 }
+        "404": { description: Proposition introuvable }
+  /api/wishes/auto-assign:
+    post:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Attribution automatique des modules selon les vœux (N1)
+      description: >-
+        Score = proposition approuvée (+30), rang du vœu (rang 1 > 2 > 3), créneaux souhaités
+        encore libres, moins 12 par module déjà attribué (équilibrage). Les attributions
+        manuelles ne sont jamais écrasées ; audit MODULE_AUTO_ASSIGN par module.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                year: { type: string, example: L1 }
+                moduleName: { type: string }
+      responses:
+        "200":
+          description: Attributions créées
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  assigned: { type: array, items: { $ref: "#/components/schemas/ModuleAssignment" } }
+                  years: { type: array, items: { $ref: "#/components/schemas/ModuleYear" } }
+        "403": { description: Rôle non N1 }
+  /api/wishes/assign:
+    post:
+      tags: [Vœux & attribution des modules (M0)]
+      summary: Attribution / remplacement manuel d'un enseignant (N1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [moduleName, teacherMatricule]
+              properties:
+                moduleName: { type: string }
+                teacherMatricule: { type: string }
+                type: { type: string, enum: [CM, TD, TP] }
+      responses:
+        "200": { description: "Attribution enregistrée (assignedBy: manual), audit MODULE_MANUAL_ASSIGN" }
+        "400": { description: Module ou enseignant inconnu }
+        "403": { description: Rôle non N1 }
   /api/exclusions:
     get:
       tags: [Pédagogie (W3 / W4)]
@@ -874,6 +997,91 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ModuleRef:
+      type: object
+      properties:
+        moduleId: { type: string }
+        moduleName: { type: string }
+        year: { type: string, example: Licence 1 }
+        type: { type: string, enum: [CM, TD, TP] }
+    Slot:
+      type: object
+      properties:
+        day: { type: string, enum: [dimanche, lundi, mardi, mercredi, jeudi] }
+        slot: { type: string, enum: ["08:00", "09:30", "11:00", "13:00", "14:30", "16:00"] }
+    WishInput:
+      type: object
+      required: [choices, preferredSlots]
+      properties:
+        choices:
+          type: array
+          minItems: 3
+          items:
+            allOf:
+              - $ref: "#/components/schemas/ModuleRef"
+              - type: object
+                properties: { rank: { type: integer, minimum: 1 } }
+        preferredSlots: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Slot" } }
+        unavailableSlots: { type: array, items: { $ref: "#/components/schemas/Slot" } }
+        note: { type: string }
+    Wish:
+      allOf:
+        - $ref: "#/components/schemas/WishInput"
+        - type: object
+          properties:
+            id: { type: string }
+            teacherMatricule: { type: string }
+            teacherName: { type: string }
+            department: { type: string }
+            status: { type: string, enum: [pending, approved, reassigned, rejected] }
+            approvedModules: { type: array, items: { $ref: "#/components/schemas/ModuleRef" } }
+            assignedModules: { type: array, items: { $ref: "#/components/schemas/ModuleRef" } }
+            decisionNote: { type: string }
+            decidedBy: { type: string, nullable: true }
+            decidedAt: { type: string, nullable: true }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    ModuleAssignment:
+      allOf:
+        - $ref: "#/components/schemas/ModuleRef"
+        - type: object
+          properties:
+            id: { type: string }
+            teacherMatricule: { type: string }
+            teacherName: { type: string }
+            assignedBy: { type: string, enum: [auto, manual] }
+            sourceRank: { type: integer, nullable: true }
+            matchedSlots: { type: array, items: { $ref: "#/components/schemas/Slot" } }
+            wishId: { type: string, nullable: true }
+            assignedAt: { type: string, format: date-time }
+    ModuleYear:
+      type: object
+      properties:
+        year: { type: string, example: Licence 1 }
+        code: { type: string, example: L1 }
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              code: { type: string }
+              name: { type: string }
+              types: { type: array, items: { type: string } }
+              assignment:
+                nullable: true
+                allOf: [{ $ref: "#/components/schemas/ModuleAssignment" }]
+              candidates:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    teacherMatricule: { type: string }
+                    teacherName: { type: string }
+                    rank: { type: integer }
+                    type: { type: string }
+                    status: { type: string }
+                    preferredSlots: { type: array, items: { $ref: "#/components/schemas/Slot" } }
     Grade:
       type: object
       description: Note PROGRES (lecture seule)

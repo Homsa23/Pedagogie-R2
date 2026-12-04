@@ -38,6 +38,12 @@ erDiagram
     USER ||--o{ MAKEUP : "demande"
     SESSION ||--o| MAKEUP : "devient"
 
+    USER ||--o| WISH : "propose (A2)"
+    WISH }o--o{ MODULE : "classe ≥ 3"
+    MODULE ||--o| MODULE_ASSIGNMENT : "est attribué"
+    USER ||--o{ MODULE_ASSIGNMENT : "enseigne"
+    WISH ||--o{ MODULE_ASSIGNMENT : "justifie"
+
     USER ||--o{ NOTIFICATION : "reçoit"
     AUDIT }o--|| USER : "trace"
     IDEMPOTENCY ||--o{ TRANSMISSION : "protège"
@@ -182,6 +188,37 @@ erDiagram
         string slot
         string status "pending | approved | rejected"
     }
+    WISH {
+        string id PK
+        string teacherMatricule FK
+        string teacherName
+        string department
+        array choices "moduleId, moduleName, year, type, rank (≥ 3 distincts)"
+        array preferredSlots "day, slot (≥ 1)"
+        array unavailableSlots
+        string note
+        string status "pending | approved | reassigned | rejected"
+        array approvedModules
+        array assignedModules "imposés par N1 (reassign)"
+        string decisionNote
+        string decidedBy
+        string createdAt
+        string updatedAt
+    }
+    MODULE_ASSIGNMENT {
+        string id PK
+        string moduleId FK
+        string moduleName
+        string year "Licence 1 … Master 2"
+        string type "CM | TD | TP"
+        string teacherMatricule FK
+        string teacherName
+        string assignedBy "auto | manual"
+        int sourceRank
+        array matchedSlots
+        string wishId FK
+        string assignedAt
+    }
     NOTIFICATION {
         string id PK
         array targetRoles
@@ -213,9 +250,10 @@ erDiagram
 | Rôle | Périmètre |
 | --- | --- |
 | `A1` | Ses séances, ses absences, ses justificatifs, ses ressources (promo + groupe). Scan QR uniquement pour son groupe. |
-| `A2` | Séances de l'enseignant, QR/appel de ses séances, publication de ressources et d'annonces, demandes de rattrapage. |
-| `N1` | CRUD EDT, validation R13, publication/verrouillage, revue des justificatifs, validation des rattrapages, propositions d'exclusion, transmission PROGRES. |
-| `N2` | Décision d'exclusion, supervision, exports PDF (PV avec QR), audit. |
+| `A2` | Séances de l'enseignant, QR/appel de ses séances, publication de ressources et d'annonces, vœux de modules (`wishes`, uniquement les siens), demandes de rattrapage (**409 tant qu'aucun vœu valide ≥ 3 modules n'est soumis**). |
+| `N1` | Décision sur les vœux (approve / reassign / reject, motif obligatoire), attribution automatique ou manuelle des modules par année (`moduleAssignments`), CRUD EDT, validation R13, publication/verrouillage, revue des justificatifs, validation des rattrapages, propositions d'exclusion, transmission PROGRES. |
+| `N2` | Décision d'exclusion, supervision, exports PDF (PV avec QR), audit, consultation des vœux et attributions (lecture seule). |
+| `N3` | Supervision globale en lecture seule (dont synthèse des vœux et attributions). |
 
 ## Index recommandés (Firestore)
 
@@ -225,3 +263,18 @@ erDiagram
 - `resources` : `promo`, `group`, `module`
 - `qrSessions` : `token`, `sessionId`
 - `idempotency` : `key + scope`
+- `wishes` : `teacherMatricule` (unique par enseignant), `department + status`
+- `moduleAssignments` : `moduleName` (unique), `teacherMatricule`, `year`
+
+## Vœux enseignants & attribution des modules (M0)
+
+1. **A2** soumet `POST /api/wishes` : ≥ 3 modules distincts classés (toutes années L1 → M2),
+   type CM/TD/TP, ≥ 1 créneau souhaité. Statut `pending`, N1 notifié, audit `WISH_SUBMIT`.
+2. **N1** tranche `POST /api/wishes/:id/decision` : `approve`, `reassign` (autre module +
+   motif ≥ 4 caractères, attribution immédiate) ou `reject` (motif obligatoire).
+3. **N1** lance `POST /api/wishes/auto-assign` (une année, un module ou tout) : pour chaque
+   module non attribué, le candidat au meilleur score est retenu — proposition approuvée
+   avant en attente, rang du vœu, créneaux souhaités encore libres (EDT existant), puis
+   équilibrage de charge (−12 par module déjà attribué). Les modules ayant le moins de
+   candidats sont traités en premier ; une attribution manuelle n'est jamais écrasée.
+4. Les demandes de rattrapage (`POST /api/makeups`) exigent un vœu valide (non refusé).

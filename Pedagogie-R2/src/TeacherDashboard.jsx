@@ -57,6 +57,7 @@ import { api, isBackendConnected, sync } from "./services/api";
 import { currentLocale } from "./i18n";
 import { MessagesTab } from "./Messaging";
 import { TeacherGradesView } from "./ProgresGrades";
+import { TeacherWishSection, WishGateNotice } from "./WishesPanels";
 
 const TEACHER_MODULES = MODULES.slice(0, 3);
 
@@ -679,8 +680,9 @@ function AnnouncementSection({ user }) {
   );
 }
 
-function MakeupSection({ user }) {
-  const { academicLevels, makeupRequests, submitMakeupRequest } = useAppData();
+function MakeupSection({ user, onGoToWishes }) {
+  const { academicLevels, makeupRequests, submitMakeupRequest, teacherHasValidWish } = useAppData();
+  const wishReady = teacherHasValidWish(user?.matricule);
   const [module, setModule] = useState(TEACHER_MODULES[0].name);
   const [type, setType] = useState("TD");
   const [promo, setPromo] = useState(user?.promo ?? "Licence 3");
@@ -706,6 +708,14 @@ function MakeupSection({ user }) {
 
   function handleSubmit(event) {
     event.preventDefault();
+
+    if (!wishReady) {
+      setFeedback({
+        tone: "error",
+        text: "Veuillez d'abord soumettre votre proposition d'au moins 3 modules et créneaux au chef de département.",
+      });
+      return;
+    }
 
     if (!date) {
       setFeedback({
@@ -770,6 +780,8 @@ function MakeupSection({ user }) {
         les salles disponibles sur cet horaire pour vous en attribuer une ou vous
         notifier si aucune salle n'est libre.
       </p>
+
+      {!wishReady && <WishGateNotice onGoToWishes={onGoToWishes} />}
 
       <form onSubmit={handleSubmit} className="mt-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -911,7 +923,7 @@ function MakeupSection({ user }) {
         </div>
 
         <div className="mt-3">
-          <button type="submit" className={primaryButtonClasses}>
+          <button type="submit" disabled={!wishReady} className={primaryButtonClasses}>
             <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
             Envoyer la demande à N1
           </button>
@@ -1015,13 +1027,15 @@ const SUGGESTED_EDT_BADGES = {
   },
 };
 
-function SuggestedEdtSection({ user }) {
+function SuggestedEdtSection({ user, onGoToWishes }) {
   const {
     academicLevels,
     rooms,
     suggestedEdts,
     submitSuggestedEdt,
+    teacherHasValidWish,
   } = useAppData();
+  const wishReady = teacherHasValidWish(user?.matricule);
   const [promo, setPromo] = useState(user?.promo ?? "Licence 3");
   const selectedLvl =
     academicLevels.find((lvl) => lvl.name === promo) ?? academicLevels[0];
@@ -1085,6 +1099,13 @@ function SuggestedEdtSection({ user }) {
 
   function handleSendProposal(event) {
     event.preventDefault();
+    if (!wishReady) {
+      setFeedback({
+        tone: "error",
+        text: "Veuillez d'abord soumettre votre proposition d'au moins 3 modules et créneaux au chef de département.",
+      });
+      return;
+    }
     if (draftSlots.length === 0) {
       setFeedback({
         tone: "error",
@@ -1134,6 +1155,8 @@ function SuggestedEdtSection({ user }) {
           {mySuggestions.length} proposition{mySuggestions.length > 1 ? "s" : ""}
         </span>
       </div>
+
+      {!wishReady && <WishGateNotice onGoToWishes={onGoToWishes} />}
 
       <form onSubmit={handleSendProposal} className="mt-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1331,7 +1354,7 @@ function SuggestedEdtSection({ user }) {
         </div>
 
         <div className="mt-3">
-          <button type="submit" className={primaryButtonClasses}>
+          <button type="submit" disabled={!wishReady} className={primaryButtonClasses}>
             <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
             Envoyer l'EDT suggéré à N1
           </button>
@@ -1942,7 +1965,7 @@ function TeacherScheduleCell({ session }) {
   );
 }
 
-function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
+function TeacherScheduleTab({ user, teacherSessions, view, onViewChange, onGoToWishes }) {
   const [selectedDay, setSelectedDay] = useState(DAYS[0].id);
   const [exportNotice, setExportNotice] = useState("");
   const sessionMap = new Map(
@@ -2227,7 +2250,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange }) {
         </div>
       )}
 
-      <SuggestedEdtSection user={user} />
+      <SuggestedEdtSection user={user} onGoToWishes={onGoToWishes} />
     </>
   );
 }
@@ -2720,6 +2743,13 @@ export default function TeacherDashboard({ user, onLogout }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function goToWishes() {
+    setActiveTab("schedule");
+    window.requestAnimationFrame(() =>
+      document.getElementById("teacher-wishes")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }
+
   function launchCall(sessionId) {
     setSelectedSessionId(sessionId);
     setActiveTab("presences");
@@ -2751,8 +2781,6 @@ export default function TeacherDashboard({ user, onLogout }) {
             onLaunchCall={launchCall}
           />
           <AnnouncementSection user={user} />
-          <MakeupSection user={user} />
-          <SuggestedEdtSection user={user} />
         </div>
 
         <div className={activeTab === "presences" ? "" : "hidden"}>
@@ -2764,12 +2792,17 @@ export default function TeacherDashboard({ user, onLogout }) {
         </div>
 
         <div className={activeTab === "schedule" ? "" : "hidden"}>
+          <div id="teacher-wishes">
+            <TeacherWishSection user={user} />
+          </div>
           <TeacherScheduleTab
             user={user}
             teacherSessions={teacherSessions}
             view={scheduleView}
             onViewChange={setScheduleView}
+            onGoToWishes={goToWishes}
           />
+          <MakeupSection user={user} onGoToWishes={goToWishes} />
         </div>
 
         <div className={activeTab === "resources" ? "" : "hidden"}>

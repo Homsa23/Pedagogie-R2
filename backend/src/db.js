@@ -30,6 +30,8 @@ export const COLLECTIONS = [
   "transmissions",
   "grades",
   "messages",
+  "wishes",
+  "moduleAssignments",
   "meta",
 ];
 

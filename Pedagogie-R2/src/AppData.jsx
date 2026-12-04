@@ -1,5 +1,15 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, getToken, isBackendConnected, sync } from "./services/api";
+import { INITIAL_WISHES, WISH_MODULES, WISH_TEACHERS } from "./wishData";
+import {
+  WISH_MESSAGES,
+  buildModulesByYear,
+  computeAutoAssignments,
+  hasValidWish,
+  moduleYear,
+  normalizeYear,
+  validateWishPayload,
+} from "./wishLogic";
 import { buildGrades } from "./progresGradeData";
 
 export const DAYS = [
@@ -840,6 +850,10 @@ export function AppDataProvider({ children }) {
   const [liveAttendance, setLiveAttendance] = useState({});
   const [closedSessions, setClosedSessions] = useState({});
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
+  // Vœux enseignants (M0) : propositions, attributions et catalogue serveur.
+  const [wishes, setWishes] = useState(INITIAL_WISHES);
+  const [moduleAssignments, setModuleAssignments] = useState([]);
+  const [serverModuleYears, setServerModuleYears] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -857,6 +871,11 @@ export function AppDataProvider({ children }) {
     refreshNotifications();
     const timer = window.setInterval(refreshNotifications, 30000);
     const onAuth = () => {
+      if (!getToken()) {
+        setWishes(INITIAL_WISHES);
+        setModuleAssignments([]);
+        setServerModuleYears(null);
+      }
       if (!getToken()) setNotifications(INITIAL_NOTIFICATIONS);
       else refreshNotifications();
     };
@@ -2252,6 +2271,273 @@ export function AppDataProvider({ children }) {
     return { ok: true };
   }
 
+  /* ------------------------------------------------------------------------ */
+  /*  Vœux enseignants & attribution des modules (M0 / V-02 – V-07)           */
+  /*  En ligne : API /api/wishes ; hors ligne : mêmes règles en local.         */
+  /* ------------------------------------------------------------------------ */
+
+  async function refreshWishes() {
+    if (!isBackendConnected()) return false;
+    try {
+      const [items, catalog] = await Promise.all([
+        api.wishes.list(),
+        api.wishes.modulesByYear(),
+      ]);
+      if (Array.isArray(items)) setWishes(items);
+      if (Array.isArray(catalog?.years)) {
+        setServerModuleYears(catalog.years);
+        setModuleAssignments(
+          catalog.years.flatMap((year) =>
+            year.modules.map((module) => module.assignment).filter(Boolean),
+          ),
+        );
+      }
+      return true;
+    } catch {
+      return false; // API indisponible : données locales conservées
+    }
+  }
+
+  /** Appel serveur si connecté ; repli local si l'API est injoignable. */
+  async function runWishAction(remote, local) {
+    if (isBackendConnected()) {
+      try {
+        const data = await remote();
+        await refreshWishes();
+        return { ok: true, data, remote: true };
+      } catch (error) {
+        if (error?.status !== 0) return { ok: false, error: error.message };
+      }
+    }
+    return local();
+  }
+
+  const modulesByYear =
+    serverModuleYears ?? buildModulesByYear(WISH_MODULES, wishes, moduleAssignments);
+
+  function teacherHasValidWish(matricule) {
+    return hasValidWish(wishes, matricule);
+  }
+
+  function upsertLocalAssignment(list, module, data) {
+    const record = {
+      id: nextId("asg"),
+      moduleId: module.moduleId ?? null,
+      moduleName: module.moduleName,
+      year: module.year,
+      type: module.type ?? "CM",
+      assignedAt: new Date().toISOString(),
+      ...data,
+    };
+    const rest = list.filter((item) => item.moduleName !== module.moduleName);
+    return [record, ...rest];
+  }
+
+  function resolveWishModules(raw) {
+    const resolved = [];
+    for (const item of raw ?? []) {
+      const module = WISH_MODULES.find(
+        (entry) => entry.id === item?.moduleId || entry.name === item?.moduleName,
+      );
+      if (!module) return null;
+      resolved.push({
+        moduleId: module.id,
+        moduleName: module.name,
+        year: moduleYear(module),
+        type: item?.type ?? module.types[0],
+      });
+    }
+    return resolved;
+  }
+
+  function submitWish(user, payload) {
+    return runWishAction(
+      () => api.wishes.submit(payload),
+      () => {
+        const check = validateWishPayload(payload, WISH_MODULES);
+        if (!check.ok) return { ok: false, error: check.error };
+        const now = new Date().toISOString();
+        const existing = wishes.find((item) => item.teacherMatricule === user?.matricule);
+        const wish = {
+          ...(existing ?? { id: nextId("wish"), createdAt: now }),
+          ...check.value,
+          teacherMatricule: user?.matricule ?? "ENS-2026-01",
+          teacherName: user?.name ?? "Dr. Amine Benali",
+          department: user?.department ?? "Département Informatique",
+          status: "pending",
+          approvedModules: [],
+          assignedModules: [],
+          decisionNote: "",
+          decidedBy: null,
+          decidedAt: null,
+          updatedAt: now,
+        };
+        setWishes((current) => [wish, ...current.filter((item) => item.id !== wish.id)]);
+        pushNotification({
+          targetRoles: ["N1"],
+          title: "Nouvelle proposition de modules (vœux)",
+          message: `${wish.teacherName} propose ${wish.choices.length} modules (${wish.choices.map((item) => item.moduleName).join(", ")}).`,
+        });
+        return { ok: true, data: wish };
+      },
+    );
+  }
+
+  function decideWish(wishId, decision, { reason = "", assignedModules = [] } = {}, reviewer) {
+    return runWishAction(
+      () => api.wishes.decide(wishId, { decision, reason, assignedModules }),
+      () => {
+        const wish = wishes.find((item) => item.id === wishId);
+        if (!wish) return { ok: false, error: "Proposition introuvable." };
+        const note = String(reason).trim();
+        let patch;
+        if (decision === "approve") {
+          patch = {
+            status: "approved",
+            approvedModules: wish.choices.map(({ moduleId, moduleName, year, type }) => ({ moduleId, moduleName, year, type })),
+            assignedModules: [],
+          };
+        } else if (decision === "reassign") {
+          const resolved = resolveWishModules(assignedModules);
+          if (!resolved || resolved.length === 0) {
+            return { ok: false, error: "Sélectionnez au moins un module à attribuer." };
+          }
+          if (note.length < 4) {
+            return { ok: false, error: "Un motif d'au moins 4 caractères est obligatoire pour attribuer un autre module." };
+          }
+          patch = { status: "reassigned", assignedModules: resolved, approvedModules: [] };
+          setModuleAssignments((current) =>
+            resolved.reduce(
+              (acc, module) =>
+                upsertLocalAssignment(acc, module, {
+                  teacherMatricule: wish.teacherMatricule,
+                  teacherName: wish.teacherName,
+                  assignedBy: "manual",
+                  sourceRank: null,
+                  matchedSlots: [],
+                  wishId: wish.id,
+                }),
+              current,
+            ),
+          );
+        } else {
+          if (note.length < 4) {
+            return { ok: false, error: "Le motif de refus (au moins 4 caractères) est obligatoire." };
+          }
+          patch = { status: "rejected", approvedModules: [], assignedModules: [] };
+        }
+        const updated = {
+          ...wish,
+          ...patch,
+          decisionNote: note,
+          decidedBy: reviewer ?? "Chef de département (N1)",
+          decidedAt: nowTimestamp(),
+          updatedAt: new Date().toISOString(),
+        };
+        setWishes((current) => current.map((item) => (item.id === wishId ? updated : item)));
+        pushNotification({
+          targetRoles: ["A2"],
+          recipientMatricule: wish.teacherMatricule,
+          title:
+            decision === "approve"
+              ? "Proposition de modules approuvée"
+              : decision === "reassign"
+                ? "Module réaffecté par le chef de département"
+                : "Proposition de modules refusée",
+          message:
+            decision === "reassign"
+              ? `Nouveau module attribué : ${updated.assignedModules.map((item) => item.moduleName).join(", ")}. Motif : ${note}`
+              : decision === "approve"
+                ? "Le chef de département a approuvé vos vœux de modules et de créneaux."
+                : `Votre proposition a été refusée (motif : ${note}). Vous pouvez soumettre une nouvelle proposition.`,
+        });
+        return { ok: true, data: updated };
+      },
+    );
+  }
+
+  function autoAssignModules({ year, moduleName } = {}) {
+    const payload = {};
+    if (year) payload.year = year;
+    if (moduleName) payload.moduleName = moduleName;
+    return runWishAction(
+      () => api.wishes.autoAssign(payload),
+      () => {
+        const busySlots = {};
+        sessions.forEach((session) => {
+          const teacher = WISH_TEACHERS.find((item) => item.name === session.teacher);
+          if (!teacher) return;
+          (busySlots[teacher.matricule] ??= new Set()).add(`${session.day}:${session.slot}`);
+        });
+        const proposals = computeAutoAssignments(
+          WISH_MODULES,
+          wishes,
+          moduleAssignments,
+          { year: normalizeYear(year), moduleName },
+          { busySlots },
+        );
+        setModuleAssignments((current) =>
+          proposals.reduce(
+            (acc, proposal) =>
+              upsertLocalAssignment(acc, proposal, {
+                teacherMatricule: proposal.teacherMatricule,
+                teacherName: proposal.teacherName,
+                assignedBy: "auto",
+                sourceRank: proposal.sourceRank,
+                matchedSlots: proposal.matchedSlots,
+                wishId: proposal.wishId,
+              }),
+            current,
+          ),
+        );
+        proposals.forEach((proposal) =>
+          pushNotification({
+            targetRoles: ["A2"],
+            recipientMatricule: proposal.teacherMatricule,
+            title: "Modules attribués (sélection automatique)",
+            message: `${proposal.moduleName} (${proposal.year} · ${proposal.type}, choix #${proposal.sourceRank}).`,
+          }),
+        );
+        return { ok: true, data: { count: proposals.length, assigned: proposals } };
+      },
+    );
+  }
+
+  function assignModule({ moduleName, teacherMatricule, type }) {
+    return runWishAction(
+      () => api.wishes.assign({ moduleName, teacherMatricule, type }),
+      () => {
+        const [module] = resolveWishModules([{ moduleName, type }]) ?? [];
+        const teacher = WISH_TEACHERS.find((item) => item.matricule === teacherMatricule);
+        if (!module) return { ok: false, error: WISH_MESSAGES.unknownModule };
+        if (!teacher) return { ok: false, error: "Enseignant introuvable." };
+        const wish = wishes.find((item) => item.teacherMatricule === teacherMatricule);
+        const choiceItem = wish?.choices?.find((item) => item.moduleName === moduleName);
+        setModuleAssignments((current) =>
+          upsertLocalAssignment(
+            current,
+            { ...module, type: type ?? choiceItem?.type ?? module.type },
+            {
+              teacherMatricule,
+              teacherName: teacher.name,
+              assignedBy: "manual",
+              sourceRank: choiceItem?.rank ?? null,
+              matchedSlots: [],
+              wishId: wish?.id ?? null,
+            },
+          ),
+        );
+        pushNotification({
+          targetRoles: ["A2"],
+          recipientMatricule: teacherMatricule,
+          title: "Module attribué par le chef de département",
+          message: `${moduleName} (${module.year}) vous a été attribué.`,
+        });
+        return { ok: true };
+      },
+    );
+  }
+
   function getStudentModuleStats(studentMatricule) {
     return MODULES.map((mod) => {
       const modRecords = absenceRecords.filter(
@@ -2354,6 +2640,17 @@ export function AppDataProvider({ children }) {
     applySuggestedEdt,
     markNotificationsRead,
     getStudentModuleStats,
+    wishes,
+    moduleAssignments,
+    modulesByYear,
+    wishModules: WISH_MODULES,
+    wishTeachers: WISH_TEACHERS,
+    refreshWishes,
+    teacherHasValidWish,
+    submitWish,
+    decideWish,
+    autoAssignModules,
+    assignModule,
   };
 
   return (

@@ -382,6 +382,17 @@ export const api = {
       }
     },
   },
+  wishes: {
+    list: () => request("/api/wishes"),
+    modulesByYear: (year) =>
+      request(`/api/wishes/modules-by-year${year ? `?year=${encodeURIComponent(year)}` : ""}`),
+    submit: (payload) => request("/api/wishes", { method: "POST", body: payload }),
+    decide: (id, payload) =>
+      request(`/api/wishes/${id}/decision`, { method: "POST", body: payload }),
+    autoAssign: (payload = {}) =>
+      request("/api/wishes/auto-assign", { method: "POST", body: payload }),
+    assign: (payload) => request("/api/wishes/assign", { method: "POST", body: payload }),
+  },
   exclusions: {
     propose: (payload) =>
       request("/api/exclusions", { method: "POST", body: payload }),

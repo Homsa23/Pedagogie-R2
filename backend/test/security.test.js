@@ -19,6 +19,7 @@ process.env.QR_TTL_SECONDS = "60";
 const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");
 const { list } = await import("../src/db.js");
+const { computeAutoAssignments } = await import("../src/wishLogic.js");
 
 let server;
 let BASE;
@@ -29,7 +30,9 @@ const ACCOUNTS = {
   studentG1: "202331045891", // Groupe 1 — absences abs-1..abs-5
   studentG2: "202331045892", // Groupe 2 — absence abs-8
   teacher: "ENS-2026-01", // Dr. Amine Benali (ses-18 Réseaux G1)
-  teacher2: "ENS-2026-02", // Mme Salima Cherif
+  teacher2: "ENS-2026-02", // Mme Salima Cherif (vœux approuvés en démo)
+  khelifi: "ENS-2026-09", // Dr. Nadia Khelifi (vœux en attente)
+  meziane: "ENS-2026-10", // Pr. Rachid Meziane (vœux en attente)
   n1: "DEPT-2026-01",
   n2: "FAC-2026-01",
   n3: "REC-2026-01",
@@ -767,5 +770,289 @@ describe("4. Journal d'audit W1–W4", () => {
       const res = await call("GET", "/api/audit", { as: alias });
       assert.equal(res.status, 403, alias);
     }
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("7. Vœux enseignants et attribution des modules (M0)", () => {
+  // insert() ajoute en tête : la première occurrence est la plus récente.
+  const lastAudit = (action) => list("audit").find((entry) => entry.action === action);
+  const assertShape = (entry, role) => {
+    assert.ok(entry, "entrée d'audit présente");
+    assert.equal(entry.actorRole, role);
+    assert.ok(entry.actor && entry.target && entry.detail);
+  };
+  const SLOTS = [{ day: "dimanche", slot: "11:00" }, { day: "mardi", slot: "13:00" }];
+  const BENALI_CHOICES = [
+    { moduleName: "Réseaux", year: "Licence 3", type: "CM", rank: 1 },
+    { moduleName: "Génie Logiciel", year: "Licence 3", type: "TD", rank: 2 },
+    { moduleName: "Architecture des ordinateurs", year: "Licence 1", type: "TP", rank: 3 },
+  ];
+  const makeup = {
+    module: "Réseaux",
+    group: "Groupe 1",
+    date: "2026-12-17",
+    slot: "11:00",
+    day: "jeudi",
+    room: "Salle C-03",
+    reason: "Séance reportée.",
+  };
+
+  test("GET /api/wishes : A1 → 403, A2 ne voit que ses vœux, N1/N2/N3 voient tout", async () => {
+    assert.equal((await call("GET", "/api/wishes", { as: "studentG1" })).status, 403);
+    const own = await call("GET", "/api/wishes", { as: "khelifi" });
+    assert.equal(own.status, 200);
+    assert.ok(own.body.length === 1 && own.body[0].teacherMatricule === ACCOUNTS.khelifi);
+    for (const alias of ["n1", "n2", "n3"]) {
+      const res = await call("GET", "/api/wishes", { as: alias });
+      assert.equal(res.status, 200, alias);
+      assert.ok(res.body.length >= 3, alias);
+    }
+  });
+
+  test("POST /api/wishes : rôles non A2 → 403", async () => {
+    for (const alias of ["studentG1", "n1", "n2", "n3"]) {
+      const res = await call("POST", "/api/wishes", {
+        as: alias,
+        body: { choices: BENALI_CHOICES, preferredSlots: SLOTS },
+      });
+      assert.equal(res.status, 403, alias);
+    }
+  });
+
+  test("POST /api/wishes : moins de 3 modules ou aucun créneau → 400", async () => {
+    const few = await call("POST", "/api/wishes", {
+      as: "teacher",
+      body: { choices: BENALI_CHOICES.slice(0, 2), preferredSlots: SLOTS },
+    });
+    assert.equal(few.status, 400);
+    assert.equal(few.body.error, "Vous devez sélectionner au moins 3 modules.");
+
+    const duplicated = await call("POST", "/api/wishes", {
+      as: "teacher",
+      body: {
+        choices: [BENALI_CHOICES[0], { ...BENALI_CHOICES[0], type: "TD", rank: 2 }, BENALI_CHOICES[1]],
+        preferredSlots: SLOTS,
+      },
+    });
+    assert.equal(duplicated.status, 400, "3 lignes mais 2 modules distincts");
+
+    const noSlot = await call("POST", "/api/wishes", {
+      as: "teacher",
+      body: { choices: BENALI_CHOICES, preferredSlots: [] },
+    });
+    assert.equal(noSlot.status, 400);
+    assert.equal(noSlot.body.error, "Veuillez choisir au moins un créneau horaire qui vous convient.");
+  });
+
+  test("POST /api/makeups : 409 tant que les vœux ne sont pas soumis, puis 201", async () => {
+    const blocked = await call("POST", "/api/makeups", { as: "teacher", body: makeup });
+    assert.equal(blocked.status, 409);
+    assert.equal(
+      blocked.body.error,
+      "Veuillez d'abord soumettre votre proposition d'au moins 3 modules et créneaux au chef de département.",
+    );
+
+    const wish = await call("POST", "/api/wishes", {
+      as: "teacher",
+      body: { choices: BENALI_CHOICES, preferredSlots: SLOTS, note: "Préférence L3." },
+    });
+    assert.equal(wish.status, 201);
+    assert.equal(wish.body.status, "pending");
+    assert.equal(wish.body.teacherMatricule, ACCOUNTS.teacher);
+    assert.deepEqual(wish.body.choices.map((item) => item.rank), [1, 2, 3]);
+    assertShape(lastAudit("WISH_SUBMIT"), "A2");
+    assert.ok(
+      list("notifications").some(
+        (item) => item.targetRoles.includes("N1") && item.title.includes("proposition de modules"),
+      ),
+    );
+
+    const allowed = await call("POST", "/api/makeups", { as: "teacher", body: makeup });
+    assert.equal(allowed.status, 201);
+  });
+
+  test("POST /api/wishes/:id/decision : N1 uniquement", async () => {
+    const target = list("wishes").find((item) => item.teacherMatricule === ACCOUNTS.meziane);
+    for (const alias of ["teacher", "studentG1", "n2", "n3"]) {
+      const res = await call("POST", `/api/wishes/${target.id}/decision`, {
+        as: alias,
+        body: { decision: "approve" },
+      });
+      assert.equal(res.status, 403, alias);
+    }
+    const missing = await call("POST", "/api/wishes/inconnu/decision", {
+      as: "n1",
+      body: { decision: "approve" },
+    });
+    assert.equal(missing.status, 404);
+  });
+
+  test("Décision N1 : approve, puis reassign (motif obligatoire) et reject", async () => {
+    const meziane = list("wishes").find((item) => item.teacherMatricule === ACCOUNTS.meziane);
+    const approved = await call("POST", `/api/wishes/${meziane.id}/decision`, {
+      as: "n1",
+      body: { decision: "approve" },
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.status, "approved");
+    assert.equal(approved.body.approvedModules.length, 4);
+    assertShape(lastAudit("WISH_APPROVE"), "N1");
+    assert.ok(
+      list("notifications").some(
+        (item) => item.recipientMatricule === ACCOUNTS.meziane && item.title.includes("approuvée"),
+      ),
+    );
+
+    const khelifi = list("wishes").find((item) => item.teacherMatricule === ACCOUNTS.khelifi);
+    const reassignment = { moduleName: "Projet de fin d'études", year: "Master 2", type: "TD" };
+    const noReason = await call("POST", `/api/wishes/${khelifi.id}/decision`, {
+      as: "n1",
+      body: { decision: "reassign", assignedModules: [reassignment], reason: "" },
+    });
+    assert.equal(noReason.status, 400);
+    const noModule = await call("POST", `/api/wishes/${khelifi.id}/decision`, {
+      as: "n1",
+      body: { decision: "reassign", assignedModules: [], reason: "Besoin en M2." },
+    });
+    assert.equal(noModule.status, 400);
+
+    const reassigned = await call("POST", `/api/wishes/${khelifi.id}/decision`, {
+      as: "n1",
+      body: { decision: "modify", assignedModules: [reassignment], reason: "Besoin d'encadrement en M2." },
+    });
+    assert.equal(reassigned.status, 200);
+    assert.equal(reassigned.body.status, "reassigned");
+    assert.equal(reassigned.body.assignedModules[0].moduleName, "Projet de fin d'études");
+    const audit = lastAudit("WISH_REASSIGN");
+    assertShape(audit, "N1");
+    assert.deepEqual(audit.meta.assignedModules, ["Projet de fin d'études"]);
+    const pfe = list("moduleAssignments").find((item) => item.moduleName === "Projet de fin d'études");
+    assert.equal(pfe.teacherMatricule, ACCOUNTS.khelifi);
+    assert.equal(pfe.assignedBy, "manual");
+    assert.ok(
+      list("notifications").some(
+        (item) =>
+          item.recipientMatricule === ACCOUNTS.khelifi &&
+          item.message.includes("Projet de fin d'études") &&
+          item.message.includes("Besoin d'encadrement en M2."),
+      ),
+    );
+
+    const benali = list("wishes").find((item) => item.teacherMatricule === ACCOUNTS.teacher);
+    const rejectNoReason = await call("POST", `/api/wishes/${benali.id}/decision`, {
+      as: "n1",
+      body: { decision: "reject" },
+    });
+    assert.equal(rejectNoReason.status, 400);
+  });
+
+  test("GET /api/wishes/modules-by-year : années L1 → M2, candidats classés", async () => {
+    assert.equal((await call("GET", "/api/wishes/modules-by-year", { as: "studentG1" })).status, 403);
+    const res = await call("GET", "/api/wishes/modules-by-year", { as: "n1" });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.years.map((item) => item.code), ["L1", "L2", "L3", "M1", "M2"]);
+    const l1 = res.body.years.find((item) => item.code === "L1");
+    const algo1 = l1.modules.find((item) => item.name === "Algorithmique 1");
+    assert.equal(algo1.candidates[0].teacherMatricule, ACCOUNTS.meziane);
+    assert.equal(algo1.candidates[0].rank, 1);
+    assert.ok(algo1.candidates[0].preferredSlots.length > 0);
+
+    const teacherView = await call("GET", "/api/wishes/modules-by-year?year=L3", { as: "teacher" });
+    assert.equal(teacherView.status, 200);
+    assert.equal(teacherView.body.years.length, 1);
+    assert.ok(teacherView.body.years[0].modules.every((item) => item.candidates.length === 0));
+  });
+
+  test("Auto-assign : meilleur vœu par module, année par année, audit journalisé", async () => {
+    for (const alias of ["teacher", "n2", "studentG1"]) {
+      const res = await call("POST", "/api/wishes/auto-assign", { as: alias, body: {} });
+      assert.equal(res.status, 403, alias);
+    }
+    const before = auditActions().filter((action) => action === "MODULE_AUTO_ASSIGN").length;
+    const l1 = await call("POST", "/api/wishes/auto-assign", { as: "n1", body: { year: "L1" } });
+    assert.equal(l1.status, 200);
+    const byModule = Object.fromEntries(l1.body.assigned.map((item) => [item.moduleName, item]));
+    assert.equal(byModule["Algorithmique 1"].teacherMatricule, ACCOUNTS.meziane);
+    assert.equal(byModule["Algorithmique 1"].sourceRank, 1);
+    assert.equal(byModule["Algorithmique 1"].assignedBy, "auto");
+    assert.ok(byModule["Algorithmique 1"].matchedSlots.length > 0);
+    assert.equal(byModule["Analyse 1"].teacherMatricule, ACCOUNTS.teacher2);
+    assert.equal(byModule["Architecture des ordinateurs"].teacherMatricule, ACCOUNTS.teacher);
+    assert.ok(l1.body.assigned.every((item) => item.year === "Licence 1"));
+    const after = auditActions().filter((action) => action === "MODULE_AUTO_ASSIGN").length;
+    assert.equal(after - before, l1.body.count);
+    assertShape(lastAudit("MODULE_AUTO_ASSIGN"), "N1");
+    assert.ok(
+      list("notifications").some(
+        (item) => item.recipientMatricule === ACCOUNTS.meziane && item.title.includes("automatique"),
+      ),
+    );
+
+    const all = await call("POST", "/api/wishes/auto-assign", { as: "n1", body: {} });
+    assert.equal(all.status, 200);
+    const assignments = list("moduleAssignments");
+    const pfe = assignments.find((item) => item.moduleName === "Projet de fin d'études");
+    assert.equal(pfe.assignedBy, "manual", "une attribution manuelle n'est jamais écrasée");
+    // Module disputé : Cherif (choix #1) l'emporte sur Meziane (choix #3).
+    const algo = assignments.find((item) => item.moduleName === "Algorithmique");
+    assert.equal(algo.teacherMatricule, ACCOUNTS.teacher2);
+    assert.equal(algo.sourceRank, 1);
+    // Chaque attribution automatique correspond à un vœu de l'enseignant retenu.
+    const wishes = list("wishes");
+    for (const item of assignments.filter((entry) => entry.assignedBy === "auto")) {
+      const wish = wishes.find((entry) => entry.teacherMatricule === item.teacherMatricule);
+      assert.ok(wish.choices.some((choice) => choice.moduleName === item.moduleName), item.moduleName);
+    }
+    assert.equal(new Set(assignments.map((item) => item.teacherMatricule)).size, 4);
+  });
+
+  test("Algorithme : à rang égal, la charge est équilibrée", () => {
+    const modules = [
+      { id: "a", name: "Module A", promo: "Licence 1" },
+      { id: "b", name: "Module B", promo: "Licence 1" },
+    ];
+    const wish = (matricule, first, second) => ({
+      id: `w-${matricule}`,
+      teacherMatricule: matricule,
+      teacherName: matricule,
+      status: "approved",
+      preferredSlots: [{ day: "lundi", slot: "08:00" }],
+      choices: [
+        { moduleId: first, moduleName: `Module ${first.toUpperCase()}`, type: "CM", rank: 1 },
+        { moduleId: second, moduleName: `Module ${second.toUpperCase()}`, type: "CM", rank: 2 },
+      ],
+    });
+    const result = computeAutoAssignments(modules, [wish("T1", "a", "b"), wish("T2", "a", "b")], []);
+    assert.equal(result.length, 2);
+    assert.notEqual(result[0].teacherMatricule, result[1].teacherMatricule);
+
+    const rejected = computeAutoAssignments(
+      modules,
+      [{ ...wish("T3", "a", "b"), status: "rejected" }],
+      [],
+    );
+    assert.equal(rejected.length, 0, "les vœux refusés sont ignorés");
+  });
+
+  test("POST /api/wishes/assign : attribution manuelle N1, journalisée", async () => {
+    const denied = await call("POST", "/api/wishes/assign", {
+      as: "teacher",
+      body: { moduleName: "Systèmes distribués", teacherMatricule: ACCOUNTS.teacher },
+    });
+    assert.equal(denied.status, 403);
+    const res = await call("POST", "/api/wishes/assign", {
+      as: "n1",
+      body: { moduleName: "Systèmes distribués", teacherMatricule: ACCOUNTS.khelifi, type: "CM" },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.assignedBy, "manual");
+    assert.equal(res.body.year, "Master 1");
+    assertShape(lastAudit("MODULE_MANUAL_ASSIGN"), "N1");
+    const unknown = await call("POST", "/api/wishes/assign", {
+      as: "n1",
+      body: { moduleName: "Inexistant", teacherMatricule: ACCOUNTS.khelifi },
+    });
+    assert.equal(unknown.status, 400);
   });
 });

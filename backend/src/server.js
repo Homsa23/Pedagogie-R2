@@ -17,6 +17,7 @@ import auditRoutes from "./routes/audit.js";
 import exportRoutes from "./routes/exports.js";
 import mockRoutes from "./routes/mocks.js";
 import messagesRoutes from "./routes/messages.js";
+import wishesRoutes from "./routes/wishes.js";
 
 const PORT = Number(process.env.PORT || 8000);
 
@@ -124,6 +125,7 @@ export async function createApp() {
   app.use("/api", attendanceRoutes);
   app.use("/api", resourcesRoutes);
   app.use("/api", pedagogyRoutes);
+  app.use("/api", wishesRoutes);
   app.use("/api", notificationsRoutes);
   app.use("/api", progresRoutes);
   app.use("/api", messagesRoutes);

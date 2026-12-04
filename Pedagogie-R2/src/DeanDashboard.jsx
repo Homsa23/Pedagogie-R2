@@ -25,6 +25,7 @@ import {
 import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import AuditJournal from "./AuditJournal";
+import { ModulesByYearSection, WishSupervisionSummary } from "./WishesPanels";
 
 const DEAN_TABS = [
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
@@ -417,6 +418,9 @@ function DeanSupervisionTab() {
           </ul>
         </section>
       </div>
+
+      <WishSupervisionSummary />
+      <ModulesByYearSection readOnly />
 
       <AuditJournal />
     </>

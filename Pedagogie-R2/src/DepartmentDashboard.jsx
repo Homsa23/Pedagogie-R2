@@ -51,6 +51,7 @@ import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import { DepartmentGradesView } from "./ProgresGrades";
 import AuditJournal from "./AuditJournal";
+import { WishReviewSection } from "./WishesPanels";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
@@ -1467,7 +1468,7 @@ function DepartmentDemandesTab({ user }) {
     <>
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">
-          Workflows W2 · W3 · W4
+          Workflows M0 · W2 · W3 · W4
         </p>
         <h1 className="mt-1.5 text-[1.4rem] font-semibold tracking-[-0.02em] text-night sm:text-[1.65rem]">
           Demandes & Alertes
@@ -1479,6 +1480,9 @@ function DepartmentDemandesTab({ user }) {
           <Notice tone={feedback.tone}>{feedback.text}</Notice>
         </div>
       )}
+
+      {/* 0. Vœux enseignants & attribution des modules (M0) */}
+      <WishReviewSection user={user} />
 
       {/* 1. Justificatifs (W2) */}
       <section
