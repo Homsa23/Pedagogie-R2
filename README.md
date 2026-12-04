@@ -27,7 +27,7 @@ npm run dev
 
 | Service | URL |
 | --- | --- |
-| Application | http://localhost:3000 |
+| Application | https://localhost:3000 (certificat auto-signé) |
 | API REST | http://localhost:8000 |
 | Swagger UI | http://localhost:8000/docs |
 | OpenAPI YAML | http://localhost:8000/docs/openapi.yaml |
@@ -48,8 +48,23 @@ npm run openapi
 
 ```bash
 npm run dev:backend    # http://localhost:8000
-npm run dev:frontend   # http://localhost:3000
+npm run dev:frontend   # https://localhost:3000
 ```
+
+### Tester le scan QR depuis un téléphone
+
+Le navigateur n'autorise la caméra qu'en HTTPS : le serveur de dev est donc
+servi en HTTPS avec un certificat auto-signé, et le frontend appelle l'API via
+le proxy Vite `/api` (même origine, pas de contenu mixte).
+
+1. Lancez `npm run dev` sur le PC, puis relevez l'adresse **Network** affichée
+   par Vite (ex. `https://10.151.61.133:3000`).
+2. Sur le téléphone, connecté au **même réseau Wi-Fi**, ouvrez cette adresse.
+3. Acceptez l'avertissement de certificat (« Paramètres avancés » →
+   « Continuer vers le site »), connectez-vous en étudiant puis
+   « Ouvrir la caméra ».
+
+Pour revenir en HTTP : `DEV_HTTPS=false npm run dev:frontend`.
 
 ## 2. Comptes de démonstration
 

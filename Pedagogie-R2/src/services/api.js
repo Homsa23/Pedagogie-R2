@@ -2,8 +2,11 @@
 /*  Client HTTP centralisé — PUI R2 Pédagogie                                 */
 /* -------------------------------------------------------------------------- */
 
+// En dev, chaîne vide = même origine : les appels passent par le proxy Vite
+// (/api → backend), ce qui fonctionne en HTTPS et depuis un téléphone du réseau.
 const BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
+  import.meta.env.VITE_API_BASE_URL ??
+  (import.meta.env.DEV ? "" : "http://localhost:8000")
 ).replace(/\/$/, "");
 
 const TOKEN_KEY = "pui-r2-token";
