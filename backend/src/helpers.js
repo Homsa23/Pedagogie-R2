@@ -1,4 +1,4 @@
-import { insert } from "./db.js";
+import { find, insert } from "./db.js";
 
 export const DAY_LABELS = {
   dimanche: "dimanche",
@@ -48,10 +48,24 @@ export function frDate(date = new Date()) {
   return `${String(date.getDate()).padStart(2, "0")} ${months[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/**
+ * Notification événementielle (N-01 / N-02).
+ *  - targetRoles : rôles destinataires ;
+ *  - targetMatricule : un étudiant précis (filtre A1) ;
+ *  - recipientMatricule : une personne précise, quel que soit le rôle ;
+ *  - targetPromo / targetGroup : restreint les A1 à une promo / un groupe ;
+ *  - targetTeacher : restreint les A2 à un enseignant (matricule) ;
+ *  - targetTab / targetId : lien profond ouvert au clic dans l'interface.
+ */
 export function createNotification({
   targetRoles,
   targetMatricule = null,
   recipientMatricule = null,
+  targetPromo = null,
+  targetGroup = null,
+  targetTeacher = null,
+  targetTab = null,
+  targetId = null,
   title,
   message,
 }) {
@@ -59,14 +73,34 @@ export function createNotification({
   return insert("notifications", {
     targetRoles,
     targetMatricule,
-    // Destinataire nominatif, quel que soit le rôle (ex. message à un enseignant).
     recipientMatricule,
+    targetPromo,
+    targetGroup: targetGroup === "Tous les groupes" ? null : targetGroup,
+    targetTeacher,
+    targetTab,
+    targetId: targetId === null || targetId === undefined ? null : String(targetId),
     title,
     message,
     createdAt: frTimestamp(now),
     createdAtIso: now.toISOString(),
     readBy: [],
   });
+}
+
+/** Matricule d'un enseignant à partir de son nom (les séances stockent le nom). */
+export function teacherMatriculeByName(name) {
+  return find("users", (item) => item.role === "A2" && item.name === name)?.matricule ?? null;
+}
+
+/** Vrai si la notification est visible par l'utilisateur (même règle côté frontend). */
+export function notificationVisibleTo(item, user) {
+  if (!(item.targetRoles ?? []).includes(user.role)) return false;
+  if (item.targetMatricule && user.role === "A1" && item.targetMatricule !== user.matricule) return false;
+  if (item.recipientMatricule && item.recipientMatricule !== user.matricule) return false;
+  if (user.role === "A1" && item.targetPromo && item.targetPromo !== user.promo) return false;
+  if (user.role === "A1" && item.targetGroup && item.targetGroup !== user.group) return false;
+  if (user.role === "A2" && item.targetTeacher && item.targetTeacher !== user.matricule) return false;
+  return true;
 }
 
 export function validateSessionCandidate(candidate, allSessions, rooms, options = {}) {

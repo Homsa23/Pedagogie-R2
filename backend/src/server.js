@@ -18,6 +18,9 @@ import exportRoutes from "./routes/exports.js";
 import mockRoutes from "./routes/mocks.js";
 import messagesRoutes from "./routes/messages.js";
 import wishesRoutes from "./routes/wishes.js";
+import reportsRoutes from "./routes/reports.js";
+import teacherAbsencesRoutes from "./routes/teacherAbsences.js";
+import { runScheduledTasks } from "./scheduler.js";
 
 const PORT = Number(process.env.PORT || 8000);
 
@@ -126,6 +129,8 @@ export async function createApp() {
   app.use("/api", resourcesRoutes);
   app.use("/api", pedagogyRoutes);
   app.use("/api", wishesRoutes);
+  app.use("/api", teacherAbsencesRoutes);
+  app.use("/api", reportsRoutes);
   app.use("/api", notificationsRoutes);
   app.use("/api", progresRoutes);
   app.use("/api", messagesRoutes);
@@ -157,6 +162,17 @@ export async function createApp() {
 
 async function start() {
   const { app } = await createApp();
+  // Planificateur : détection des appels non ouverts (+15 min) et rapport
+  // hebdomadaire automatique en fin de semaine (une seule fois par semaine).
+  const tick = () => {
+    try {
+      runScheduledTasks();
+    } catch (error) {
+      console.warn("[scheduler]", error.message);
+    }
+  };
+  tick();
+  setInterval(tick, Number(process.env.SCHEDULER_INTERVAL_MS || 60_000)).unref();
   app.listen(PORT, () => {
     console.log("");
     console.log("  PUI — R2 Pédagogie · API");

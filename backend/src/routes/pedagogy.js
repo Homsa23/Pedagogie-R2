@@ -16,6 +16,8 @@ import {
   validateSessionCandidate,
 } from "../helpers.js";
 import { WISH_MESSAGES, hasValidWish } from "../wishLogic.js";
+import { teacherMatriculeByName } from "../helpers.js";
+import { settleMakeUp } from "./teacherAbsences.js";
 
 const router = express.Router();
 
@@ -56,6 +58,10 @@ router.post(
     });
     createNotification({
       targetRoles: ["A1"],
+      targetPromo: announcement.promo === "Toutes les promos" ? null : announcement.promo,
+      targetGroup: announcement.group,
+      targetTab: "home",
+      targetId: announcement.id,
       title: `Annonce : ${announcement.category}`,
       message: `${req.user.name} (${announcement.promo} · ${announcement.group}) : ${announcement.message}`,
     });
@@ -124,6 +130,8 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
   });
   createNotification({
     targetRoles: ["N1"],
+    targetTab: "demandes",
+    targetId: request.id,
     title: "Nouvelle demande de rattrapage",
     message: `${request.teacher} demande un rattrapage (${request.module} · ${request.group}) le ${request.date}.`,
   });
@@ -205,17 +213,30 @@ router.post(
       reviewNote: String(req.body?.note ?? "").trim(),
     });
 
-    createNotification({
-      targetRoles: ["A1", "A2"],
-      title:
-        decision === "approve"
-          ? `Rattrapage validé (${request.module})`
-          : `Rattrapage refusé (${request.module})`,
-      message:
-        decision === "approve"
-          ? `Séance de rattrapage ajoutée à l'EDT : ${request.module} (${request.group}) le ${dayLabel(request.day)} · ${request.slotLabel} en ${request.room}.`
-          : `La demande de rattrapage pour ${request.module} (${request.group}) a été refusée par N1.`,
-    });
+    const teacherMatricule = teacherMatriculeByName(request.teacher);
+    const title =
+      decision === "approve"
+        ? `Rattrapage validé (${request.module})`
+        : `Rattrapage refusé (${request.module})`;
+    const message =
+      decision === "approve"
+        ? `Séance de rattrapage ajoutée à l'EDT : ${request.module} (${request.group}) le ${dayLabel(request.day)} · ${request.slotLabel} en ${room}.`
+        : `La demande de rattrapage pour ${request.module} (${request.group}) a été refusée par N1.`;
+    if (teacherMatricule) {
+      createNotification({ targetRoles: ["A2"], targetTeacher: teacherMatricule, targetTab: "rattrapages", targetId: request.id, title, message });
+    }
+    if (decision === "approve") {
+      settleMakeUp(request.teacher, request.module, request.group);
+      createNotification({
+        targetRoles: ["A1"],
+        targetPromo: request.promo,
+        targetGroup: request.group,
+        targetTab: "edt",
+        targetId: session?.id ?? request.id,
+        title,
+        message,
+      });
+    }
     recordAudit({
       req,
       action: decision === "approve" ? "MAKEUP_APPROVE" : "MAKEUP_REJECT",
@@ -299,6 +320,8 @@ router.post(
     });
     createNotification({
       targetRoles: ["N2"],
+      targetTab: "exclusions",
+      targetId: exclusion.id,
       title: "Proposition d'exclusion (W3)",
       message: `N1 propose l'exclusion de ${exclusion.studentName} en ${exclusion.module} (${absenceCount} absences).`,
     });
@@ -339,6 +362,8 @@ router.post(
     createNotification({
       targetRoles: ["A1", "N1"],
       targetMatricule: exclusion.studentMatricule,
+      targetTab: "absences",
+      targetId: exclusion.id,
       title:
         decision === "confirm"
           ? `Décision officielle : Exclusion (${exclusion.module})`

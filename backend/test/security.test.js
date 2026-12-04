@@ -20,6 +20,7 @@ const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");
 const { list } = await import("../src/db.js");
 const { computeAutoAssignments } = await import("../src/wishLogic.js");
+const { sendWeeklyReport } = await import("../src/routes/reports.js");
 
 let server;
 let BASE;
@@ -1054,5 +1055,306 @@ describe("7. Vœux enseignants et attribution des modules (M0)", () => {
       body: { moduleName: "Inexistant", teacherMatricule: ACCOUNTS.khelifi },
     });
     assert.equal(unknown.status, 400);
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", () => {
+  const SEEDED_WEEK = "2026-11-22"; // semaine du 22 au 26 novembre 2026
+  const notificationsOf = async (alias) => (await call("GET", "/api/notifications", { as: alias })).body;
+  const latestAudit = (action) => list("audit").find((entry) => entry.action === action);
+
+  test("GET /api/reports/weekly : RBAC (A2 lui-même, N1 département, N2/N3 lecture) et A1 → 403", async () => {
+    assert.equal((await call("GET", "/api/reports/weekly", { as: "studentG1" })).status, 403);
+    const own = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "teacher" });
+    assert.equal(own.status, 200);
+    assert.equal(own.body.week, SEEDED_WEEK);
+    assert.equal(own.body.teachers.length, 1);
+    assert.equal(own.body.teachers[0].teacherMatricule, ACCOUNTS.teacher);
+    for (const alias of ["n1", "n2", "n3"]) {
+      const res = await call("GET", `/api/reports/weekly?week=2026-11-25`, { as: alias });
+      assert.equal(res.status, 200, alias);
+      assert.equal(res.body.week, SEEDED_WEEK, "toute date est ramenée au dimanche");
+      assert.ok(res.body.teachers.length >= 7, alias);
+    }
+  });
+
+  test("Rapport hebdomadaire : comptes CM / TD / TP, heures pondérées et absences exacts", async () => {
+    const res = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    const byName = Object.fromEntries(res.body.teachers.map((row) => [row.teacherName, row]));
+    const benali = byName["Dr. Amine Benali"];
+    assert.deepEqual(
+      { CM: benali.planned.CM, TD: benali.planned.TD, TP: benali.planned.TP },
+      { CM: 3, TD: 2, TP: 1 },
+    );
+    // ses-18 (TD) déclarée absente le 26/11 : 3 CM + 1 TD + 1 TP assurés.
+    assert.deepEqual(
+      { CM: benali.taught.CM, TD: benali.taught.TD, TP: benali.taught.TP, sessions: benali.taught.sessions },
+      { CM: 3, TD: 1, TP: 1, sessions: 5 },
+    );
+    assert.equal(benali.taught.rawHours, 7.5);
+    assert.equal(benali.taught.weightedHours, 6.4); // (3 + 1×0,75 + 1×0,5) × 1,5 = 6,375
+    assert.equal(benali.absences.count, 1);
+    assert.equal(benali.absences.hours, 1.5);
+    assert.equal(benali.absences.confirmed, 1);
+    assert.equal(benali.toMakeUp.length, 1);
+    assert.ok(benali.modules.some((entry) => entry.module === "Algorithmique" && entry.groups.includes("Groupe 2")));
+
+    const zerrouki = byName["Mme Lila Zerrouki"];
+    assert.equal(zerrouki.absences.presumed, 1);
+    assert.deepEqual({ CM: zerrouki.taught.CM, TP: zerrouki.taught.TP }, { CM: 0, TP: 2 });
+    const amrani = byName["M. Sofiane Amrani"];
+    assert.equal(amrani.absences.count, 0, "absence levée : séance comptée comme assurée");
+    assert.equal(amrani.absences.lifted, 1);
+    assert.equal(amrani.taught.TP, 1);
+
+    assert.equal(res.body.totals.absences, 2);
+    assert.equal(res.body.totals.absenceHours, 3);
+    assert.equal(res.body.totals.toMakeUp, 2);
+    assert.equal(res.body.totals.sessions, 16);
+  });
+
+  test("POST /api/reports/weekly/send : N1 uniquement, snapshot, notification N1 et audit", async () => {
+    for (const alias of ["teacher", "studentG1", "n2", "n3"]) {
+      const res = await call("POST", "/api/reports/weekly/send", { as: alias, body: { week: SEEDED_WEEK } });
+      assert.equal(res.status, 403, alias);
+    }
+    const sent = await call("POST", "/api/reports/weekly/send", { as: "n1", body: { week: SEEDED_WEEK } });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.body.week, SEEDED_WEEK);
+    assert.equal(sent.body.totals.absences, 2);
+    const audit = latestAudit("WEEKLY_REPORT_SENT");
+    assert.equal(audit.actorRole, "N1");
+    assert.equal(audit.meta.week, SEEDED_WEEK);
+    const notif = (await notificationsOf("n1")).find((item) => item.title === "Rapport hebdomadaire disponible");
+    assert.ok(notif);
+    assert.equal(notif.targetTab, "pilotage");
+    assert.equal(notif.targetId, SEEDED_WEEK);
+    assert.ok(!(await notificationsOf("teacher")).some((item) => item.title === "Rapport hebdomadaire disponible"));
+
+    const again = await call("POST", "/api/reports/weekly/send", { as: "n1", body: { week: SEEDED_WEEK } });
+    assert.equal(again.status, 200, "renvoi : snapshot régénéré");
+    assert.equal(list("weeklyReports").filter((item) => item.week === SEEDED_WEEK).length, 1);
+    const auto = sendWeeklyReport({ week: SEEDED_WEEK, auto: true });
+    assert.equal(auto.skipped, true, "le planificateur n'envoie jamais deux fois la même semaine");
+    const view = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    assert.equal(view.body.sent, true);
+  });
+
+  test("Notification : publication de l'EDT ciblée sur la promo (lien profond edt)", async () => {
+    const notif = list("notifications").find((item) => item.title === "Emploi du temps publié — Master Test Audit");
+    assert.ok(notif, "publication W1 notifiée");
+    assert.equal(notif.targetTab, "edt");
+    assert.equal(notif.targetPromo, "Master Test Audit");
+    assert.ok(notif.createdAtIso);
+    assert.ok(!(await notificationsOf("studentG1")).some((item) => item.id === notif.id), "autre promo : non visible");
+  });
+
+  test("Notification : séance modifiée après publication (motif) → A1 du groupe + enseignant", async () => {
+    const noReason = await call("PUT", "/api/sessions/ses-1", { as: "n1", body: { slot: "11:00" } });
+    assert.equal(noReason.status, 409);
+    const moved = await call("PUT", "/api/sessions/ses-1", {
+      as: "n1",
+      body: { slot: "11:00", reason: "Amphi réservé pour une conférence." },
+    });
+    assert.equal(moved.status, 200);
+    const title = "Séance modifiée — Algorithmique";
+    const g1 = (await notificationsOf("studentG1")).find((item) => item.title === title);
+    assert.ok(g1, "Groupe 1 notifié");
+    assert.equal(g1.targetTab, "edt");
+    assert.match(g1.message, /Amphi réservé/);
+    assert.ok(!(await notificationsOf("studentG2")).some((item) => item.title === title), "Groupe 2 non concerné");
+    assert.ok((await notificationsOf("teacher")).some((item) => item.title === title), "enseignant notifié");
+    assert.ok(!(await notificationsOf("teacher2")).some((item) => item.title === title), "autre enseignant non notifié");
+    const back = await call("PUT", "/api/sessions/ses-1", { as: "n1", body: { slot: "08:00", reason: "Retour au créneau initial." } });
+    assert.equal(back.status, 200);
+  });
+
+  test("Notification : étudiant marqué absent à la clôture de l'appel", async () => {
+    const close = await call("POST", "/api/attendance/sessions/ses-16/close", { as: "teacher", body: { records: {} } });
+    assert.equal(close.status, 200);
+    const notif = (await notificationsOf("studentG2")).find((item) => item.title === "Absence enregistrée (Algorithmique)");
+    assert.ok(notif);
+    assert.equal(notif.targetTab, "absences");
+    assert.ok(!(await notificationsOf("studentG1")).some((item) => item.id === notif.id), "notification individuelle");
+    assert.ok(list("rollCalls").some((item) => item.sessionId === "ses-16"), "appel tracé (pas d'absence présumée)");
+  });
+
+  test("Absence enseignant : déclaration (N1 + groupe notifiés), RBAC et détection +15 min", async () => {
+    const wrongDay = await call("POST", "/api/teacher-absences", {
+      as: "teacher",
+      body: { sessionId: "ses-18", date: "2026-12-16", reason: "Colloque national." },
+    });
+    assert.equal(wrongDay.status, 400);
+    const notMine = await call("POST", "/api/teacher-absences", {
+      as: "teacher2",
+      body: { sessionId: "ses-18", date: "2026-12-17", reason: "Colloque national." },
+    });
+    assert.equal(notMine.status, 403);
+    const declared = await call("POST", "/api/teacher-absences", {
+      as: "teacher",
+      body: { sessionId: "ses-18", date: "2026-12-17", reason: "Colloque national." },
+    });
+    assert.equal(declared.status, 201);
+    assert.equal(declared.body.status, "confirmee");
+    assert.equal(declared.body.makeUpStatus, "a_rattraper");
+    assert.ok((await notificationsOf("n1")).some((item) => item.title === "Absence enseignant déclarée" && item.targetTab === "pilotage"));
+    assert.ok((await notificationsOf("studentG1")).some((item) => item.title === "Séance annulée — Réseaux"));
+    assert.ok(!(await notificationsOf("studentG2")).some((item) => item.title === "Séance annulée — Réseaux"));
+    const duplicate = await call("POST", "/api/teacher-absences", {
+      as: "teacher",
+      body: { sessionId: "ses-18", date: "2026-12-17", reason: "Colloque national." },
+    });
+    assert.equal(duplicate.status, 409);
+
+    // Lundi 14/12 à 10:00 : ses-5 (08:00) et ses-6 (09:30) sans appel → présumées.
+    assert.equal((await call("POST", "/api/teacher-absences/detect", { as: "teacher", body: {} })).status, 403);
+    const detected = await call("POST", "/api/teacher-absences/detect", { as: "n1", body: { at: "2026-12-14T10:00:00" } });
+    assert.equal(detected.status, 200);
+    assert.deepEqual(detected.body.items.map((item) => item.sessionId).sort(), ["ses-5", "ses-6"]);
+    assert.ok(detected.body.items.every((item) => item.status === "presumee" && item.source === "auto"));
+    assert.ok((await notificationsOf("n1")).some((item) => item.title === "Absence enseignant présumée (appel non ouvert)"));
+    const rerun = await call("POST", "/api/teacher-absences/detect", { as: "n1", body: { at: "2026-12-14T10:00:00" } });
+    assert.equal(rerun.body.created, 0, "aucun doublon");
+
+    const mine = await call("GET", "/api/teacher-absences", { as: "teacher" });
+    assert.ok(mine.body.every((item) => item.teacherMatricule === ACCOUNTS.teacher));
+    const presumed = detected.body.items[0];
+    const lifted = await call("POST", `/api/teacher-absences/${presumed.id}/decision`, { as: "n1", body: { decision: "lift" } });
+    assert.equal(lifted.status, 200);
+    assert.equal(lifted.body.status, "levee");
+  });
+
+  test("Notification : décision sur les vœux (lien profond « wishes »)", async () => {
+    const notif = list("notifications").find(
+      (item) => item.recipientMatricule === ACCOUNTS.khelifi && item.title === "Module réaffecté par le chef de département",
+    );
+    assert.ok(notif);
+    assert.equal(notif.targetTab, "wishes");
+  });
+
+  test("EMD : conflits salle / surveillant / section, publication notifiée", async () => {
+    const base = { module: "Réseaux", promo: "Licence 3", group: "Groupe 2", date: "2027-01-10", slot: "08:00", proctors: ["Pr. Nadia Mansouri"] };
+    const room = await call("POST", "/api/exams", { as: "n1", body: { ...base, room: "Amphi A" } });
+    assert.equal(room.status, 409);
+    assert.match(room.body.error, /Conflit salle/);
+    const proctor = await call("POST", "/api/exams", { as: "n1", body: { ...base, room: "Amphi B", proctors: ["Dr. Amine Benali"] } });
+    assert.match(proctor.body.error, /Conflit surveillant/);
+    const section = await call("POST", "/api/exams", { as: "n1", body: { ...base, room: "Amphi B" } });
+    assert.match(section.body.error, /Conflit section/);
+    const maintenance = await call("POST", "/api/exams", { as: "n1", body: { ...base, date: "2027-01-17", room: "Salle S-10" } });
+    assert.equal(maintenance.status, 409);
+    const noProctor = await call("POST", "/api/exams", { as: "n1", body: { ...base, date: "2027-01-17", room: "Amphi B", proctors: [] } });
+    assert.equal(noProctor.status, 400);
+    assert.equal((await call("POST", "/api/exams", { as: "teacher", body: { ...base, room: "Amphi B" } })).status, 403);
+
+    assert.equal((await call("GET", "/api/exams", { as: "studentG1" })).body.length, 0, "brouillons invisibles pour A1");
+    const published = await call("POST", "/api/exams/publish", { as: "n1", body: { promo: "Licence 3" } });
+    assert.equal(published.status, 200);
+    assert.equal(published.body.published, 6);
+    assert.equal((await call("GET", "/api/exams", { as: "studentG1" })).body.length, 6);
+    assert.equal((await call("GET", "/api/exams", { as: "studentG2" })).body.length, 5, "examen du Groupe 1 exclu");
+    const a1 = (await notificationsOf("studentG1")).find((item) => item.title === "Planning des examens (EMD) publié — Licence 3");
+    assert.ok(a1);
+    assert.equal(a1.targetTab, "emd");
+    assert.ok((await notificationsOf("teacher")).some((item) => item.title === "Surveillances d'examens (EMD) publiées"));
+    const locked = await call("PUT", "/api/exams/emd-seed-3", { as: "n1", body: { slot: "11:00" } });
+    assert.equal(locked.status, 409);
+  });
+
+  test("PDF : EDT, EMD, salles, volume horaire, rapport hebdo (200 application/pdf + RBAC)", async () => {
+    const pdf = async (url, alias) => {
+      const response = await fetch(`${BASE}${url}`, { headers: { Authorization: `Bearer ${tokens[alias]}` } });
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, type: response.headers.get("content-type"), head: buffer.subarray(0, 5).toString() };
+    };
+    const ok = [
+      ["/api/exports/edt.pdf?promo=Licence%203&group=Groupe%201", "n1"],
+      ["/api/exports/edt.pdf?teacher=Dr.%20Amine%20Benali", "teacher"],
+      ["/api/exports/edt.pdf", "studentG1"],
+      ["/api/exports/emd.pdf?promo=Licence%203", "n1"],
+      ["/api/exports/emd.pdf", "studentG2"],
+      ["/api/exports/rooms-occupancy.pdf", "n1"],
+      ["/api/exports/rooms-occupancy.pdf", "n3"],
+      ["/api/exports/teacher-load.pdf", "n1"],
+      ["/api/exports/teacher-load.pdf?teacher=Dr.%20Amine%20Benali", "n2"],
+      ["/api/exports/teacher-load.pdf", "teacher"],
+      [`/api/exports/weekly-report.pdf?week=${SEEDED_WEEK}`, "n1"],
+      ["/api/exports/stats.pdf", "n2"],
+    ];
+    for (const [url, alias] of ok) {
+      const res = await pdf(url, alias);
+      assert.equal(res.status, 200, `${alias} ${url}`);
+      assert.equal(res.type, "application/pdf", url);
+      assert.equal(res.head, "%PDF-", url);
+    }
+    const denied = [
+      ["/api/exports/rooms-occupancy.pdf", "studentG1"],
+      ["/api/exports/rooms-occupancy.pdf", "teacher"],
+      ["/api/exports/teacher-load.pdf", "studentG1"],
+      ["/api/exports/teacher-load.pdf?teacher=Mme%20Salima%20Cherif", "teacher"],
+      [`/api/exports/weekly-report.pdf?week=${SEEDED_WEEK}`, "studentG1"],
+      ["/api/exports/stats.pdf", "teacher"],
+      ["/api/exports/stats.csv", "studentG1"],
+    ];
+    for (const [url, alias] of denied) {
+      assert.equal((await pdf(url, alias)).status, 403, `${alias} ${url}`);
+    }
+    const csv = await fetch(`${BASE}/api/exports/stats.csv`, { headers: { Authorization: `Bearer ${tokens.n1}` } });
+    assert.equal(csv.status, 200);
+    assert.match(csv.headers.get("content-type"), /text\/csv/);
+    assert.match(await csv.text(), /Taux global %/);
+    assert.ok(latestAudit("EXPORT_ROOMS_PDF") && latestAudit("EXPORT_TEACHER_LOAD_PDF") && latestAudit("EXPORT_EMD_PDF"));
+  });
+
+  test("GET /api/stats/overview : absentéisme, répartition CM/TD/TP et taux de réservation exacts", async () => {
+    for (const alias of ["studentG1", "teacher"]) {
+      assert.equal((await call("GET", "/api/stats/overview", { as: alias })).status, 403, alias);
+    }
+    const res = await call("GET", "/api/stats/overview?weeks=10", { as: "n1" });
+    assert.equal(res.status, 200);
+    const stats = res.body;
+    assert.equal(stats.scope.level, "department");
+    assert.equal(stats.departments, undefined, "N1 : pas de comparaison inter-départements");
+
+    // Génie Logiciel · Groupe 1 : 2 absences non justifiées, 10 étudiants, 15 séances.
+    const gl = stats.absence.byModuleGroup.find((row) => row.module === "Génie Logiciel" && row.group === "Groupe 1");
+    assert.deepEqual(
+      { students: gl.students, totalSessions: gl.totalSessions, unjustified: gl.unjustified, avg: gl.avgPerStudent, rate: gl.rate },
+      { students: 10, totalSessions: 15, unjustified: 2, avg: 0.2, rate: 1.3 },
+    );
+    // Taux global = absences non justifiées / Σ(étudiants × séances).
+    const rows = stats.absence.byModuleGroup;
+    const expected = Math.round((rows.reduce((t, r) => t + r.unjustified, 0) / rows.reduce((t, r) => t + r.students * r.totalSessions, 0)) * 1000) / 10;
+    assert.equal(stats.absence.global.rate, expected);
+    assert.equal(stats.absence.teachers.weeks, 10);
+    assert.ok(stats.absence.teachers.missedSessions >= 4);
+    assert.equal(stats.absence.teachers.missedHours, stats.absence.teachers.missedSessions * 1.5);
+
+    // Semaine type : 6 CM, 7 TD, 5 TP (18 séances × 1,5 h).
+    const totals = stats.hours.totals;
+    assert.deepEqual(
+      [totals.CM.hours, totals.TD.hours, totals.TP.hours, totals.rawHours],
+      [9, 10.5, 7.5, 27],
+    );
+    assert.deepEqual([totals.CM.pct, totals.TD.pct, totals.TP.pct], [33.3, 38.9, 27.8]);
+    assert.equal(totals.weightedHours, 20.6); // (6 + 7×0,75 + 5×0,5) × 1,5 = 20,625
+    const benali = stats.hours.byTeacher.find((row) => row.label === "Dr. Amine Benali");
+    assert.deepEqual([benali.CM.hours, benali.TD.hours, benali.TP.hours, benali.rawHours], [4.5, 3, 1.5, 9]);
+    assert.equal(benali.CM.pct, 50);
+
+    // Amphi A : 3 créneaux sur 30 (4,5 h / 45 h) = 10 %.
+    const amphi = stats.rooms.rooms.find((room) => room.code === "Amphi A");
+    assert.deepEqual([amphi.reservedSlots, amphi.totalSlots, amphi.reservedHours, amphi.availableHours, amphi.rate], [3, 30, 4.5, 45, 10]);
+    const s10 = stats.rooms.rooms.find((room) => room.code === "Salle S-10");
+    assert.equal(s10.status, "maintenance");
+    const active = stats.rooms.rooms.filter((room) => room.status !== "maintenance");
+    const reserved = active.reduce((t, room) => t + room.reservedSlots, 0);
+    assert.equal(stats.rooms.global.availableSlots, active.length * 30);
+    assert.equal(stats.rooms.global.rate, Math.round((reserved / (active.length * 30)) * 1000) / 10);
+
+    const dean = await call("GET", "/api/stats/overview", { as: "n2" });
+    assert.equal(dean.status, 200);
+    assert.ok(dean.body.departments.some((dept) => dept.name === "Département Informatique" && dept.rawHours > 0));
   });
 });

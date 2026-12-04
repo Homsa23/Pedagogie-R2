@@ -19,6 +19,7 @@ import {
 } from "../helpers.js";
 import { issueQrToken, verifyQrToken, QR_TTL_SECONDS } from "../qr.js";
 import { justificatifUpload } from "../upload.js";
+import { recordRollCall } from "./teacherAbsences.js";
 
 const router = express.Router();
 
@@ -102,6 +103,7 @@ router.post(
       return res.status(409).json({ error: "L'appel de cette séance est clôturé." });
     }
     const record = issueQrToken(session.id);
+    recordRollCall(session.id);
     recordAudit({
       req,
       action: "ATTENDANCE_QR_ISSUE",
@@ -272,6 +274,7 @@ router.post(
         item.matricule === String(studentId),
     );
     if (!student) return res.status(404).json({ error: "Étudiant introuvable." });
+    recordRollCall(session.id);
     const record = upsertAttendance(session.id);
     const records = { ...(record.records ?? {}) };
     records[student.id] = status;
@@ -301,6 +304,7 @@ router.post(
       });
     }
 
+    recordRollCall(session.id);
     const record = existing ?? upsertAttendance(session.id);
     const provided = req.body?.records ?? {};
     const roster = rosterForGroup(session.group);
@@ -352,6 +356,17 @@ router.post(
       absents: absentStudents.length,
     });
 
+    createdAbsences.forEach((absence) =>
+      createNotification({
+        targetRoles: ["A1"],
+        targetMatricule: absence.studentMatricule,
+        targetTab: "absences",
+        targetId: absence.id,
+        title: `Absence enregistrée (${absence.module})`,
+        message: `Vous avez été marqué(e) absent(e) en ${absence.module} (${session.type} · ${session.group}) le ${absence.date}, ${absence.slot}. Vous pouvez déposer un justificatif.`,
+      }),
+    );
+
     const alerts = [];
     absentStudents.forEach((student) => {
       const moduleAlerts = evaluateModuleAlert(student.matricule);
@@ -369,6 +384,8 @@ router.post(
           createNotification({
             targetRoles: ["A1", "N1"],
             targetMatricule: student.matricule,
+            targetTab: "absences",
+            targetId: student.matricule,
             title,
             message,
           });
@@ -512,6 +529,8 @@ router.post(
     });
     createNotification({
       targetRoles: ["N1"],
+      targetTab: "demandes",
+      targetId: absence.id,
       title: "Nouveau justificatif déposé",
       message: `${absence.studentName} a déposé un justificatif pour ${absence.module} (${req.file.originalname}).`,
     });
@@ -560,6 +579,8 @@ router.post(
     createNotification({
       targetRoles: ["A1"],
       targetMatricule: absence.studentMatricule,
+      targetTab: "absences",
+      targetId: absence.id,
       title:
         decision === "accept"
           ? `Justificatif accepté (${absence.module})`

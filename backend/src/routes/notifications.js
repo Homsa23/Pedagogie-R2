@@ -1,25 +1,13 @@
 import express from "express";
 import { filter, find, list, update } from "../db.js";
 import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
+import { notificationVisibleTo } from "../helpers.js";
 
 const router = express.Router();
 
 function visibleNotifications(user) {
   return list("notifications")
-    .filter((item) => {
-      if (!(item.targetRoles ?? []).includes(user.role)) return false;
-      if (
-        item.targetMatricule &&
-        user.role === "A1" &&
-        item.targetMatricule !== user.matricule
-      ) {
-        return false;
-      }
-      if (item.recipientMatricule && item.recipientMatricule !== user.matricule) {
-        return false;
-      }
-      return true;
-    })
+    .filter((item) => notificationVisibleTo(item, user))
     .sort((a, b) =>
       String(b.createdAtIso ?? b.createdAt).localeCompare(
         String(a.createdAtIso ?? a.createdAt),

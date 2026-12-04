@@ -13,6 +13,7 @@ import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
   canAccessResource,
+  createNotification,
   frDate,
   normalizeSize,
 } from "../helpers.js";
@@ -87,6 +88,15 @@ router.post(
       version: 1,
       createdAt: frDate(now),
       history: [{ version: 1, date: frDate(now) }],
+    });
+    createNotification({
+      targetRoles: ["A1"],
+      targetPromo: resource.promo === "Toutes les promos" ? null : resource.promo,
+      targetGroup: resource.group,
+      targetTab: "resources",
+      targetId: resource.id,
+      title: `Nouvelle ressource — ${resource.module}`,
+      message: `${req.user.name} a publié « ${resource.title} » (${resource.module}).`,
     });
     recordAudit({
       req,

@@ -32,6 +32,10 @@ export const COLLECTIONS = [
   "messages",
   "wishes",
   "moduleAssignments",
+  "teacherAbsences",
+  "rollCalls",
+  "examSessions",
+  "weeklyReports",
   "meta",
 ];
 

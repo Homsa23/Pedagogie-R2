@@ -255,6 +255,88 @@ const SESSION_SEEDS = [
   ["ses-18", "jeudi", "16:00", "Réseaux", "TD", "Groupe 1", "Salle B-04", 0],
 ];
 
+/* -------------------------------------------------------------------------- */
+/*  Rapports hebdomadaires, EMD et pondérations                               */
+/* -------------------------------------------------------------------------- */
+
+/** Absences enseignants de démonstration (semaines du 22/11 et du 29/11/2026). */
+function buildTeacherAbsences() {
+  const sessions = buildSessions();
+  const make = (id, sessionId, date, source, status, reason, extra = {}) => {
+    const session = sessions.find((item) => item.id === sessionId);
+    const matricule =
+      session.teacher === "Dr. Amine Benali"
+        ? "ENS-2026-01"
+        : `ENS-2026-0${TEACHERS.indexOf(session.teacher) + 1}`;
+    const sunday = new Date(`${date}T00:00:00Z`);
+    sunday.setUTCDate(sunday.getUTCDate() - sunday.getUTCDay());
+    return {
+      id,
+      sessionId,
+      teacherName: session.teacher,
+      teacherMatricule: matricule,
+      module: session.module,
+      type: session.type,
+      promo: session.promo,
+      group: session.group,
+      room: session.room,
+      day: session.day,
+      slot: session.slot,
+      date,
+      week: sunday.toISOString().slice(0, 10),
+      source,
+      status,
+      reason,
+      makeUpStatus: status === "levee" ? "sans_objet" : "a_rattraper",
+      regularization: null,
+      decidedBy: null,
+      createdAtIso: `${date}T12:00:00.000Z`,
+      ...extra,
+    };
+  };
+  return [
+    make("tabs-seed-1", "ses-18", "2026-11-26", "declared", "confirmee", "Jury de soutenance à l'extérieur."),
+    make("tabs-seed-2", "ses-10", "2026-11-24", "auto", "presumee", "Appel non ouvert 15 min après le début de la séance."),
+    make("tabs-seed-3", "ses-6", "2026-11-23", "auto", "levee", "Appel non ouvert 15 min après le début de la séance.", {
+      regularization: { note: "Appel fait sur papier (panne réseau).", requestedAt: "2026-11-23T12:00:00.000Z", presentClaim: true },
+      decidedBy: "Pr. Karim Mansouri",
+    }),
+    make("tabs-seed-4", "ses-3", "2026-11-29", "declared", "confirmee", "Mission scientifique (colloque)."),
+  ];
+}
+
+/** Planning EMD (brouillon) de la Licence 3 — session de janvier 2027. */
+function buildExamSessions() {
+  return [
+    ["emd-seed-1", "Algorithmique", "Tous les groupes", "2027-01-10", "08:00", "Amphi A", ["Dr. Amine Benali", "Mme Salima Cherif"]],
+    ["emd-seed-2", "Bases de Données", "Tous les groupes", "2027-01-11", "08:00", "Amphi A", ["Pr. Nadia Mansouri", "Mme Lila Zerrouki"]],
+    ["emd-seed-3", "Réseaux", "Tous les groupes", "2027-01-12", "09:30", "Amphi B", ["Dr. Amine Benali", "M. Sofiane Amrani"]],
+    ["emd-seed-4", "Génie Logiciel", "Tous les groupes", "2027-01-13", "08:00", "Amphi A", ["Mme Lila Zerrouki", "M. Mehdi Khelifi"]],
+    ["emd-seed-5", "Anglais technique", "Groupe 1", "2027-01-14", "11:00", "Salle A-05", ["Mme Sarah Ouali"]],
+    ["emd-seed-6", "Communication professionnelle", "Tous les groupes", "2027-01-14", "13:00", "Amphi B", ["Mme Sarah Ouali", "Pr. Yacine Boudjema"]],
+  ].map(([id, module, group, date, slot, room, proctors]) => ({
+    id,
+    module,
+    promo: "Licence 3",
+    group,
+    date,
+    slot,
+    room,
+    proctors,
+    kind: "EMD",
+    status: "brouillon",
+    createdBy: "Pr. Karim Mansouri",
+    createdAtIso: "2026-12-01T10:00:00.000Z",
+  }));
+}
+
+const REPORT_META = [
+  { id: "meta-pond-td", key: "pondTD", value: 0.75 },
+  { id: "meta-pond-tp", key: "pondTP", value: 0.5 },
+  { id: "meta-semester-start", key: "semesterStart", value: "2026-09-20" },
+  { id: "meta-semester-weeks", key: "semesterWeeks", value: 14 },
+];
+
 function buildSessions() {
   return SESSION_SEEDS.map(
     ([id, day, slot, module, type, group, room, teacherIndex]) => ({
@@ -508,6 +590,17 @@ export function ensureSeedExtensions() {
     added.push("catalogue L1–M2 et vœux enseignants de démonstration");
   }
 
+  // Rapports hebdomadaires, absences enseignants, EMD et pondérations.
+  if (!find("meta", (item) => item.key === "reportsSeeded")) {
+    const knownAbsences = new Set(list("teacherAbsences").map((item) => item.id));
+    buildTeacherAbsences().filter((item) => !knownAbsences.has(item.id)).forEach((item) => insert("teacherAbsences", item));
+    const knownExams = new Set(list("examSessions").map((item) => item.id));
+    buildExamSessions().filter((item) => !knownExams.has(item.id)).forEach((item) => insert("examSessions", item));
+    REPORT_META.filter((entry) => !find("meta", (item) => item.key === entry.key)).forEach((entry) => insert("meta", entry));
+    insert("meta", { id: "meta-reports", key: "reportsSeeded", value: true });
+    added.push("absences enseignants, planning EMD et pondérations");
+  }
+
   return added;
 }
 
@@ -559,6 +652,10 @@ export function seedData() {
   replaceCollection("modules", [...MODULES, ...CATALOG_MODULES]);
   replaceCollection("wishes", buildSeedWishes());
   replaceCollection("moduleAssignments", []);
+  replaceCollection("teacherAbsences", buildTeacherAbsences());
+  replaceCollection("rollCalls", []);
+  replaceCollection("examSessions", buildExamSessions());
+  replaceCollection("weeklyReports", []);
   replaceCollection("levels", LEVELS);
   replaceCollection("sessions", buildSessions());
   replaceCollection("rooms", ROOMS);
@@ -727,6 +824,8 @@ export function seedData() {
     { id: "meta-seeded", key: "seededAt", value: new Date().toISOString() },
     { id: "meta-messages", key: "messagesSeeded", value: true },
     { id: "meta-wishes", key: "wishesSeeded", value: true },
+    { id: "meta-reports", key: "reportsSeeded", value: true },
+    ...REPORT_META,
   ]);
 }
 

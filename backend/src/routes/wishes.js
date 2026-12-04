@@ -79,8 +79,8 @@ function upsertAssignment(module, data) {
   return existing ? update("moduleAssignments", existing.id, record) : insert("moduleAssignments", record);
 }
 
-function notifyTeacher(matricule, title, message) {
-  createNotification({ targetRoles: ["A2"], recipientMatricule: matricule, title, message });
+function notifyTeacher(matricule, title, message, targetId = null) {
+  createNotification({ targetRoles: ["A2"], recipientMatricule: matricule, targetTab: "wishes", targetId, title, message });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -140,6 +140,8 @@ router.post("/wishes", requireAuth, requireRole("A2"), (req, res) => {
   const modulesText = wish.choices.map((item) => `${item.rank}. ${item.moduleName} (${item.type})`).join(" · ");
   createNotification({
     targetRoles: ["N1"],
+    targetTab: "demandes",
+    targetId: wish.id,
     title: "Nouvelle proposition de modules (vœux)",
     message: `${req.user.name} propose : ${modulesText} — créneaux souhaités : ${slotsLabel(wish.preferredSlots)}.`,
   });
@@ -232,7 +234,7 @@ router.post("/wishes/:id/decision", requireAuth, requireRole("N1"), (req, res) =
       `Votre proposition a été refusée (motif : ${reason}). Vous pouvez soumettre une nouvelle proposition.`,
     ],
   };
-  notifyTeacher(wish.teacherMatricule, ...messages[decision]);
+  notifyTeacher(wish.teacherMatricule, ...messages[decision], wish.id);
   recordAudit({
     req,
     action: { approve: "WISH_APPROVE", reassign: "WISH_REASSIGN", reject: "WISH_REJECT" }[decision],

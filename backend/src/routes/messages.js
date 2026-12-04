@@ -185,6 +185,7 @@ router.post("/messages", requireAuth, requireRole(...ALL_ROLES), parseAttachment
   createNotification({
     targetRoles: [recipientRole],
     recipientMatricule: recipientMatricule ?? null,
+    targetTab: "messages",
     title: `Nouveau message — ${sender.name}`,
     message: `${subject}${req.file ? " (pièce jointe)" : ""}`,
   });
