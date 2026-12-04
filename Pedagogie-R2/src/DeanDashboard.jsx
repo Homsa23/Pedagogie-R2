@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  BarChart3,
   Building2,
   CheckCircle2,
   Download,
@@ -25,8 +26,10 @@ import {
 import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import AuditJournal from "./AuditJournal";
+import { DeanPedagogy } from "./r2/SupervisionR2";
 
 const DEAN_TABS = [
+  { id: "pedagogie", label: "Pédagogie", icon: BarChart3 },
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
   { id: "supervision", label: "Supervision", icon: Eye },
   { id: "messages", label: "Messages", icon: Mail },
@@ -494,14 +497,14 @@ function DeanProfileTab({ user, onLogout }) {
 
 export default function DeanDashboard({ user, onLogout }) {
   const { exclusions } = useAppData();
-  const [activeTab, setActiveTab] = useState("exclusions");
+  const [activeTab, setActiveTab] = useState("pedagogie");
 
   const pendingExclusions = exclusions.filter(
     (item) => item.status === "proposed_n2",
   ).length;
 
   function goDefault() {
-    setActiveTab("exclusions");
+    setActiveTab("pedagogie");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -519,6 +522,7 @@ export default function DeanDashboard({ user, onLogout }) {
       <DeanInfoStrip user={user} pendingExclusions={pendingExclusions} />
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+        {activeTab === "pedagogie" && <DeanPedagogy />}
         {activeTab === "exclusions" && <DeanExclusionsTab />}
         {activeTab === "supervision" && <DeanSupervisionTab />}
         {activeTab === "messages" && <MessagesTab user={user} />}

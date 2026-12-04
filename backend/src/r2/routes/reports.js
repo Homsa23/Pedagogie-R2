@@ -302,15 +302,28 @@ router.get("/editions/ical", requireRole("A1", "A2"), (req, res) => {
 
 /* ------------------------------ M6 Tableaux de bord ------------------------ */
 
+/** Loi 18-07 : hors N1, la liste « au-delà du seuil » est anonymisée (indicateurs seulement). */
+function anonymize(dashboard) {
+  return {
+    ...dashboard,
+    absenteeism: {
+      ...dashboard.absenteeism,
+      beyond: dashboard.absenteeism.beyond.map(({ courseId, courseName, group, counted, threshold }) => ({ courseId, courseName, group, counted, threshold, anonymous: true })),
+    },
+  };
+}
+
 router.get("/dashboard/department", requireRole("N1", "N2", "N3"), (req, res) => {
   const departmentId = req.query.departmentId ?? req.user.departmentId;
   if (!canSeeDepartment(req.user, departmentId)) return res.status(403).json({ error: "Accès refusé (RG-03) : un chef ne voit que son département." });
-  res.json(departmentDashboard(departmentId));
+  const dashboard = departmentDashboard(departmentId);
+  res.json(req.user.role === "N1" ? dashboard : anonymize(dashboard));
 });
 
 router.get("/dashboard/faculty", requireRole("N2", "N3"), (req, res) => {
   const facultyId = req.user.role === "N2" ? req.user.facultyId : req.query.facultyId ?? "fac-1";
-  res.json(facultyDashboard(facultyId));
+  const dashboard = facultyDashboard(facultyId);
+  res.json({ ...dashboard, comparison: dashboard.comparison.map(anonymize) });
 });
 
 router.get("/dashboard/university", requireRole("N3"), (_req, res) => {

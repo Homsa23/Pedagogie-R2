@@ -793,7 +793,7 @@ export function nowTimestamp() {
 }
 
 /** Validité d'un QR de présence : alignée sur QR_TTL_SECONDS du backend (60 s). */
-export const QR_TTL_MS = 60_000;
+export const QR_TTL_MS = 20_000;
 
 export function createQrToken() {
   return Math.random().toString(36).slice(2, 10).toUpperCase();
@@ -855,7 +855,8 @@ export function AppDataProvider({ children }) {
     }
 
     refreshNotifications();
-    const timer = window.setInterval(refreshNotifications, 30000);
+    // N-02 : délai de notification inférieur à 5 s.
+    const timer = window.setInterval(refreshNotifications, 4000);
     const onAuth = () => {
       if (!getToken()) setNotifications(INITIAL_NOTIFICATIONS);
       else refreshNotifications();
@@ -940,13 +941,13 @@ export function AppDataProvider({ children }) {
     return message;
   }
 
-  function markNotificationsRead(role) {
+  function markNotificationsRead(user) {
+    const keys = [user?.matricule, user?.role].filter(Boolean);
     setNotifications((current) =>
-      current.map((notif) =>
-        notif.readBy.includes(role)
-          ? notif
-          : { ...notif, readBy: [...notif.readBy, role] },
-      ),
+      current.map((notif) => ({
+        ...notif,
+        readBy: [...new Set([...(notif.readBy ?? []), ...keys])],
+      })),
     );
     sync(() => api.notifications.readAll());
   }

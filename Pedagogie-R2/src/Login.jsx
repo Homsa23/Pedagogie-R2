@@ -40,14 +40,28 @@ export const MOCK_ACCOUNTS = [
   {
     matricule: "202331045892",
     password: "demo1234",
-    shortLabel: "Étudiant (A1) — Groupe 2",
+    shortLabel: "Étudiant (A1) — scanner G1",
     user: {
       role: "A1",
       profile: "Étudiant",
       name: "Amrani Sofiane",
       level: "Licence 3 — Informatique",
       promo: "Licence 3",
-      group: "Groupe 2",
+      group: "Groupe 1",
+      department: "Département Informatique",
+    },
+  },
+  {
+    matricule: "DEBT-2026-01",
+    password: "demo1234",
+    shortLabel: "Étudiant endetté (A1)",
+    user: {
+      role: "A1",
+      profile: "Étudiant",
+      name: "Boukhalfa Ilyes",
+      level: "Licence 3 — Systèmes d'information",
+      promo: "Licence 3",
+      group: "Groupe 1",
       department: "Département Informatique",
     },
   },
@@ -78,6 +92,18 @@ export const MOCK_ACCOUNTS = [
     },
   },
   {
+    matricule: "DEPT-2026-02",
+    password: "demo1234",
+    shortLabel: "Chef Dép. Maths (N1)",
+    user: {
+      role: "N1",
+      profile: "Chef de département",
+      name: "Pr. Leila Benmoussa",
+      department: "Département Mathématiques",
+      faculty: "Faculté des Sciences",
+    },
+  },
+  {
     matricule: "FAC-2026-01",
     password: "demo1234",
     shortLabel: "Doyen / Faculté (N2)",
@@ -99,6 +125,17 @@ export const MOCK_ACCOUNTS = [
       name: "Pr. Abdelkader Belkacem",
       institution: "Rectorat de l'Université",
       department: "Rectorat de l'Université",
+    },
+  },
+  {
+    matricule: "ATS-2026-01",
+    password: "demo1234",
+    shortLabel: "Administration (A3)",
+    user: {
+      role: "A3",
+      profile: "Personnel administratif",
+      name: "M. Hocine Ziani",
+      department: "Faculté des Sciences",
     },
   },
 ];

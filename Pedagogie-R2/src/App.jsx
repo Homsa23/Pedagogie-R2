@@ -16,6 +16,7 @@ const ROLE_TITLES = {
   N1: "Chef de département (N1) — PUI R2 Pédagogie",
   N2: "Doyen / Faculté (N2) — PUI R2 Pédagogie",
   N3: "Recteur — Supervision globale (N3) — PUI R2 Pédagogie",
+  A3: "Personnel administratif (A3) — PUI R2 Pédagogie",
 };
 
 const OFFLINE_ACCOUNTS = new Map(
@@ -102,6 +103,7 @@ const DASHBOARDS = {
   N1: lazy(() => import("./DepartmentDashboard")),
   N2: lazy(() => import("./DeanDashboard")),
   N3: lazy(() => import("./RectorDashboard")),
+  A3: lazy(() => import("./StaffDashboard")),
 };
 
 function DashboardLoading() {

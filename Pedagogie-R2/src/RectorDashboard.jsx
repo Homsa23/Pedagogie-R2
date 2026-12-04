@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BarChart3,
   Building2,
   CalendarCheck,
   DoorOpen,
@@ -17,8 +18,10 @@ import { TEACHERS, useAppData } from "./AppData";
 import { BottomTabBar, PortalHeader, secondaryButtonClasses } from "./PortalShared";
 import { MessagesTab } from "./Messaging";
 import { ProgresSummaryPanel } from "./ProgresGrades";
+import { RectorPedagogy } from "./r2/SupervisionR2";
 
 const RECTOR_TABS = [
+  { id: "pedagogie", label: "Pédagogie", icon: BarChart3 },
   { id: "supervision", label: "Supervision", icon: Eye },
   { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
@@ -416,7 +419,7 @@ function RectorProfileTab({ user, onLogout }) {
 
 export default function RectorDashboard({ user, onLogout }) {
   const { allStudents, exclusions, flaggedStudents } = useAppData();
-  const [activeTab, setActiveTab] = useState("supervision");
+  const [activeTab, setActiveTab] = useState("pedagogie");
 
   const counters = [
     { label: "facultés", value: UNIVERSITY.length },
@@ -432,7 +435,7 @@ export default function RectorDashboard({ user, onLogout }) {
   ];
 
   function goDefault() {
-    setActiveTab("supervision");
+    setActiveTab("pedagogie");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -450,6 +453,7 @@ export default function RectorDashboard({ user, onLogout }) {
       <RectorInfoStrip user={user} counters={counters} />
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+        {activeTab === "pedagogie" && <RectorPedagogy />}
         {activeTab === "supervision" && <RectorSupervisionTab user={user} />}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && <RectorProfileTab user={user} onLogout={onLogout} />}

@@ -40,6 +40,12 @@ export const primaryButtonClasses =
 export const secondaryButtonClasses =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
 
+/** Lu par ce compte (matricule, N-02) ou par son rôle (notifications locales). */
+function isNotificationRead(notif, user) {
+  const readBy = notif.readBy ?? [];
+  return readBy.includes(user?.matricule) || readBy.includes(user?.role);
+}
+
 export function BrandMark() {
   return <UniversityEmblem shape="circle" className="h-10 w-10 shrink-0" />;
 }
@@ -93,8 +99,10 @@ export function PortalHeader({
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
 
+  // Les notifications ciblées (audience M4) sont déjà filtrées par le serveur.
   const visibleNotifications = notifications.filter((item) => {
-    if (!item.targetRoles.includes(user?.role)) return false;
+    if (item.audience) return true;
+    if (!(item.targetRoles ?? []).includes(user?.role)) return false;
     if (
       item.targetMatricule &&
       user?.role === "A1" &&
@@ -109,7 +117,7 @@ export function PortalHeader({
   });
 
   const unreadCount = visibleNotifications.filter(
-    (item) => !item.readBy.includes(user?.role),
+    (item) => !isNotificationRead(item, user),
   ).length;
 
   function toggleNotifications() {
@@ -182,7 +190,7 @@ export function PortalHeader({
                     {unreadCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => markNotificationsRead(user?.role)}
+                        onClick={() => markNotificationsRead(user)}
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
                       >
                         <CheckCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -194,7 +202,7 @@ export function PortalHeader({
                   {visibleNotifications.length > 0 ? (
                     <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto">
                       {visibleNotifications.map((notif) => {
-                        const isUnread = !notif.readBy.includes(user?.role);
+                        const isUnread = !isNotificationRead(notif, user);
                         return (
                           <li
                             key={notif.id}
@@ -262,6 +270,7 @@ export function PortalHeader({
 }
 
 const GRID_COLS = {
+  2: "grid-cols-2",
   3: "grid-cols-3",
   4: "grid-cols-4",
   5: "grid-cols-5",

@@ -90,7 +90,7 @@ router.get("/timetable", requireRole(...ALL), (req, res) => {
   if (user.role === "A1") {
     const student = studentOfUser(user);
     if (!student) return res.json({ sessions: [], status: null });
-    return res.json({ sessions: studentWeekly(student).map(enrich), status: timetableStatus(student.departmentId) });
+    return res.json({ sessions: studentWeekly(student).map(enrich), status: timetableStatus(student.departmentId), grid: gridOf(student.departmentId) });
   }
   let sessions = list("templateSessions").filter((s) => visibleDepartmentIds(user).includes(s.departmentId));
   if (user.role === "A2") {
@@ -105,7 +105,7 @@ router.get("/timetable", requireRole(...ALL), (req, res) => {
   if (q.groupId) sessions = sessions.filter((s) => groupIdsOf(s).includes(q.groupId));
   if (q.sectionId) sessions = sessions.filter((s) => s.sectionId === q.sectionId || groupIdsOf(s).some((g) => ref.group(g)?.sectionId === q.sectionId));
   if (q.roomId) sessions = sessions.filter((s) => s.roomId === q.roomId);
-  const departmentId = q.departmentId ?? user.departmentId;
+  const departmentId = q.departmentId ?? user.departmentId ?? (user.teacherId ? ref.teacher(user.teacherId)?.departmentIds?.[0] : null);
   res.json({
     sessions: sessions.map(enrich),
     status: departmentId ? timetableStatus(departmentId) : null,
