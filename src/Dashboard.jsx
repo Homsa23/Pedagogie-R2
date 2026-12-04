@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import {
   AlertTriangle,
   BookOpen,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Clock,
   Coffee,
@@ -363,28 +365,183 @@ function StudentAnnouncements({ promo, group }) {
   );
 }
 
+const QR_PAYLOAD_PATTERN = /^(PUI-R2\|[A-Z0-9-]+\|[A-Z0-9.]+|SES-\d+-[A-Z0-9.]+)$/i;
+const SCAN_INTERVAL_MS = 120;
+const SCAN_MAX_WIDTH = 640;
+
+function cameraErrorMessage(error) {
+  switch (error?.name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Accès à la caméra refusé. Autorisez la caméra dans les paramètres du navigateur puis réessayez.";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "Aucune caméra disponible sur cet appareil.";
+    case "NotReadableError":
+    case "AbortError":
+      return "La caméra est déjà utilisée par une autre application. Fermez-la puis réessayez.";
+    default:
+      return "Impossible d'ouvrir la caméra. Réessayez ou utilisez le code de secours.";
+  }
+}
+
 function StudentQrCheckIn({ student }) {
-  const { qrSessions, sessions, scanQrAsStudent } = useAppData();
+  const { qrSessions, scanQrAsStudent } = useAppData();
   const [code, setCode] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [unknownQr, setUnknownQr] = useState(false);
+
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const streamRef = useRef(null);
+  const frameRef = useRef(0);
+  const lastScanRef = useRef(0);
+  const lockRef = useRef(false);
+  const submitRef = useRef(null);
 
   const liveEntries = Object.values(qrSessions).filter(
     (item) => item.expiresAt > Date.now(),
   );
-  const matchingGroupQr = liveEntries.find((entry) => {
-    const ses = sessions.find((s) => s.id === entry.sessionId);
-    return ses?.group === student.group;
-  });
 
-  function handleScan(event) {
-    event.preventDefault();
-    const res = scanQrAsStudent({ code, student });
-    if (res.ok) {
-      setFeedback({ tone: "success", text: res.message });
-      setCode("");
-    } else {
-      setFeedback({ tone: "error", text: res.error });
+  function releaseCamera() {
+    if (frameRef.current) {
+      window.cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
     }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }
+
+  function closeCamera() {
+    releaseCamera();
+    setCameraOn(false);
+    setUnknownQr(false);
+  }
+
+  async function openCamera() {
+    setCameraError("");
+    setFeedback(null);
+    setUnknownQr(false);
+
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        "La caméra n'est accessible que via une connexion sécurisée (HTTPS) ou localhost. Ouvrez le portail en HTTPS ou utilisez le code de secours.",
+      );
+      return;
+    }
+
+    setCameraStarting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      lockRef.current = false;
+      setCameraOn(true);
+    } catch (error) {
+      releaseCamera();
+      setCameraError(cameraErrorMessage(error));
+    } finally {
+      setCameraStarting(false);
+    }
+  }
+
+  async function submitCode(rawCode) {
+    if (submitting) return;
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await scanQrAsStudent({ code: rawCode, student });
+      if (res.ok) {
+        setFeedback({ tone: "success", text: res.message });
+        setCode("");
+      } else {
+        setFeedback({ tone: "error", text: res.error });
+      }
+    } catch {
+      setFeedback({
+        tone: "error",
+        text: "Vérification impossible pour le moment. Réessayez.",
+      });
+    } finally {
+      setSubmitting(false);
+      lockRef.current = false;
+    }
+  }
+  submitRef.current = submitCode;
+
+  // Branche le flux vidéo et lance la boucle de détection jsQR.
+  useEffect(() => {
+    if (!cameraOn) return undefined;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const stream = streamRef.current;
+    if (!video || !canvas || !stream) return undefined;
+
+    video.srcObject = stream;
+    video.setAttribute("playsinline", "true");
+    video.play().catch(() => {
+      /* lecture relancée automatiquement par le navigateur */
+    });
+
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+
+    const tick = (now) => {
+      frameRef.current = window.requestAnimationFrame(tick);
+      if (lockRef.current) return;
+      if (now - lastScanRef.current < SCAN_INTERVAL_MS) return;
+      if (video.readyState < video.HAVE_ENOUGH_DATA || !video.videoWidth) return;
+      lastScanRef.current = now;
+
+      const scale = Math.min(1, SCAN_MAX_WIDTH / video.videoWidth);
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      context.drawImage(video, 0, 0, width, height);
+      const image = context.getImageData(0, 0, width, height);
+      const result = jsQR(image.data, width, height, {
+        inversionAttempts: "dontInvert",
+      });
+      if (!result?.data) return;
+
+      const payload = result.data.trim();
+      if (!QR_PAYLOAD_PATTERN.test(payload)) {
+        setUnknownQr(true);
+        return;
+      }
+
+      // QR valide détecté : verrou anti-doublon, arrêt caméra, envoi immédiat.
+      lockRef.current = true;
+      releaseCamera();
+      setCameraOn(false);
+      setUnknownQr(false);
+      submitRef.current?.(payload);
+    };
+
+    frameRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      if (frameRef.current) {
+        window.cancelAnimationFrame(frameRef.current);
+        frameRef.current = 0;
+      }
+    };
+  }, [cameraOn]);
+
+  // Libère la caméra si l'étudiant quitte la page.
+  useEffect(() => () => releaseCamera(), []);
+
+  function handleManualSubmit(event) {
+    event.preventDefault();
+    submitCode(code);
   }
 
   return (
@@ -412,45 +569,109 @@ function StudentQrCheckIn({ student }) {
       </div>
 
       <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-        Saisissez le code affiché par l'enseignant (validité 60 s). Un code expiré
-        ou d'un autre groupe est automatiquement refusé.
+        Ouvrez la caméra et visez le QR code affiché par l'enseignant (validité
+        60 s). Un code expiré, d'un appel clôturé ou d'un autre groupe est
+        automatiquement refusé.
       </p>
 
-      <form onSubmit={handleScan} className="mt-3 flex flex-col gap-2 sm:flex-row">
-        <div className="flex-1">
-          <label htmlFor="student-qr-input" className="sr-only">
-            Code QR ou code de secours
-          </label>
+      <div className="mt-3">
+        <div
+          className={`relative mx-auto aspect-square w-full max-w-[320px] overflow-hidden rounded-xl border border-slate-200 bg-slate-50 ${
+            cameraOn ? "" : "hidden"
+          }`}
+        >
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            autoPlay
+            aria-label="Aperçu de la caméra"
+            className="h-full w-full object-cover"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[14%] rounded-lg border-2 border-white/90"
+          />
+          <p className="absolute inset-x-0 bottom-0 bg-night/80 px-3 py-1.5 text-center text-[11px] font-medium text-white">
+            {unknownQr
+              ? "QR code non reconnu — visez le QR de l'enseignant."
+              : "Recherche du QR code…"}
+          </p>
+        </div>
+        <canvas ref={canvasRef} aria-hidden="true" className="hidden" />
+
+        {!cameraOn && (
+          <div className="flex aspect-[2/1] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 text-center sm:mx-auto sm:max-w-[320px]">
+            <ScanLine
+              aria-hidden="true"
+              className="h-6 w-6 text-slate-400"
+              strokeWidth={1.6}
+            />
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              {submitting
+                ? "Vérification de votre présence…"
+                : "Caméra fermée. Ouvrez-la pour scanner le QR code."}
+            </p>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          {cameraOn ? (
+            <button
+              type="button"
+              onClick={closeCamera}
+              className={secondaryButtonClasses}
+            >
+              <XCircle aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+              Fermer la caméra
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openCamera}
+              disabled={cameraStarting || submitting}
+              className={primaryButtonClasses}
+            >
+              <Camera aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+              {cameraStarting ? "Ouverture…" : "Ouvrir la caméra"}
+            </button>
+          )}
+        </div>
+
+        {cameraError && (
+          <div className="mt-3">
+            <Notice tone="error">{cameraError}</Notice>
+          </div>
+        )}
+      </div>
+
+      <form
+        onSubmit={handleManualSubmit}
+        className="mt-4 border-t border-slate-200 pt-3"
+      >
+        <label htmlFor="student-qr-input" className={labelClasses}>
+          Code de secours (si la caméra est indisponible)
+        </label>
+        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
           <input
             id="student-qr-input"
             type="text"
+            inputMode="text"
+            autoComplete="off"
             value={code}
             onChange={(event) => setCode(event.target.value)}
             placeholder="Ex. : SES-1-AB12CD34"
-            className={`${inputClasses} mt-0 font-mono uppercase`}
+            className={`${inputClasses} mt-0 flex-1 font-mono uppercase`}
           />
-        </div>
-        <button type="submit" className={primaryButtonClasses}>
-          <ScanLine aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
-          Valider ma présence
-        </button>
-      </form>
-
-      {matchingGroupQr && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <button
-            type="button"
-            onClick={() =>
-              setCode(
-                `${matchingGroupQr.sessionId.toUpperCase()}-${matchingGroupQr.token}`,
-              )
-            }
+            type="submit"
+            disabled={submitting || !code.trim()}
             className={secondaryButtonClasses}
           >
-            Pré-remplir le QR actif ({matchingGroupQr.sessionId.toUpperCase()})
+            Valider le code
           </button>
         </div>
-      )}
+      </form>
 
       {feedback && (
         <div className="mt-3">

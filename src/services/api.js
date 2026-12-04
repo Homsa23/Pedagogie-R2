@@ -26,6 +26,12 @@ export function getToken() {
   }
 }
 
+/** Vrai lorsque l'utilisateur est authentifié auprès du backend (hors démo hors ligne). */
+export function isBackendConnected() {
+  const token = getToken();
+  return Boolean(token) && token !== "offline-demo";
+}
+
 export function getCurrentUser() {
   try {
     const raw = localStorage.getItem(USER_KEY);
@@ -261,6 +267,13 @@ export const api = {
       request(`/api/attendance/sessions/${sessionId}/qr`, { method: "POST" }),
     scan: (code) =>
       request("/api/attendance/scan", { method: "POST", body: { code } }),
+    getSession: (sessionId) =>
+      request(`/api/attendance/sessions/${encodeURIComponent(sessionId)}`),
+    mark: (sessionId, studentId, status) =>
+      request(
+        `/api/attendance/sessions/${encodeURIComponent(sessionId)}/mark`,
+        { method: "POST", body: { studentId, status } },
+      ),
     close: (sessionId, records) =>
       request(`/api/attendance/sessions/${sessionId}/close`, {
         method: "POST",

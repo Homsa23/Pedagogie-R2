@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, getToken, sync } from "./services/api";
+import { api, getToken, isBackendConnected, sync } from "./services/api";
 
 export const DAYS = [
   { id: "dimanche", short: "Dim", label: "Dimanche", numeric: "06" },
@@ -1191,10 +1191,70 @@ export function AppDataProvider({ children }) {
     }));
   }
 
-  function scanQrAsStudent({ code, student }) {
+  /**
+   * Fusionne les statuts renvoyés par le backend (polling enseignant).
+   * Seuls les statuts définitifs (présent / absent) écrasent l'état local.
+   */
+  function mergeRemoteAttendance(sessionId, statusesById) {
+    setLiveAttendance((current) => {
+      const previous = current[sessionId] ?? {};
+      let changed = false;
+      const next = { ...previous };
+      Object.entries(statusesById).forEach(([studentId, status]) => {
+        if (status !== "present" && status !== "absent") return;
+        if (next[studentId] !== status) {
+          next[studentId] = status;
+          changed = true;
+        }
+      });
+      return changed ? { ...current, [sessionId]: next } : current;
+    });
+  }
+
+  function localRosterId(group, student) {
+    const roster = GROUP_ROSTERS[group] ?? [];
+    return (
+      roster.find((item) => item.matricule === student.matricule)?.id ??
+      student.id ??
+      student.matricule
+    );
+  }
+
+  async function scanQrAsStudent({ code, student }) {
     const raw = code.trim().toUpperCase();
     if (!raw) {
       return { ok: false, error: "Veuillez saisir ou scanner un code QR." };
+    }
+
+    // Mode connecté : le backend est la seule source de vérité (multi-appareils).
+    if (isBackendConnected()) {
+      try {
+        const data = await api.attendance.scan(code.trim());
+        const remoteSession = data?.session;
+        if (remoteSession?.id) {
+          markStudentAttendance(
+            remoteSession.id,
+            localRosterId(remoteSession.group, student),
+            "present",
+          );
+        }
+        return {
+          ok: true,
+          session: remoteSession,
+          message:
+            data?.message ??
+            "Présence enregistrée par QR Code.",
+        };
+      } catch (error) {
+        if (error?.status !== 0) {
+          return {
+            ok: false,
+            status: error?.status,
+            error: error?.message ?? "Scan refusé par le serveur.",
+          };
+        }
+        // API injoignable : on bascule sur la vérification locale (démo).
+      }
     }
 
     const parts = raw.includes("|") ? raw.split("|") : null;
@@ -1250,7 +1310,6 @@ export function AppDataProvider({ children }) {
     }
 
     markStudentAttendance(session.id, rosterEntry.id, "present");
-    sync(() => api.attendance.scan(code));
     return {
       ok: true,
       session,
@@ -1288,10 +1347,13 @@ export function AppDataProvider({ children }) {
     });
   }
 
-  function finalizeSessionAttendance(session) {
+  function finalizeSessionAttendance(session, rosterOverride) {
     if (closedSessions[session.id] !== undefined) return { absents: 0 };
 
-    const roster = GROUP_ROSTERS[session.group] ?? [];
+    const roster =
+      Array.isArray(rosterOverride) && rosterOverride.length > 0
+        ? rosterOverride
+        : GROUP_ROSTERS[session.group] ?? [];
     const currentMap = liveAttendance[session.id] ?? {};
     const finalized = {};
 
@@ -2134,6 +2196,7 @@ export function AppDataProvider({ children }) {
     ensureQrSession,
     rotateQrSession,
     markStudentAttendance,
+    mergeRemoteAttendance,
     scanQrAsStudent,
     finalizeSessionAttendance,
     submitJustificatif,

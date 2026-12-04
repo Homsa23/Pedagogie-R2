@@ -50,7 +50,7 @@ import {
   primaryButtonClasses,
   secondaryButtonClasses,
 } from "./PortalShared";
-import { api } from "./services/api";
+import { api, isBackendConnected, sync } from "./services/api";
 
 const TEACHER_MODULES = MODULES.slice(0, 3);
 
@@ -1483,21 +1483,115 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
     ensureQrSession,
     rotateQrSession,
     markStudentAttendance,
+    mergeRemoteAttendance,
     finalizeSessionAttendance,
   } = useAppData();
 
   const session =
     teacherSessions.find((item) => item.id === sessionId) ??
     teacherSessions[0];
-  const students = GROUP_ROSTERS[session?.group] ?? [];
   const [secondsLeft, setSecondsLeft] = useState(60);
   const [scanNotice, setScanNotice] = useState("");
   const [closeNotice, setCloseNotice] = useState("");
+  const [remote, setRemote] = useState({
+    sessionId: null,
+    roster: [],
+    closedAt: null,
+  });
+  const mergeRef = useRef(mergeRemoteAttendance);
+  mergeRef.current = mergeRemoteAttendance;
+  const knownPresentRef = useRef({ sessionId: null, ids: null });
+
+  const localStudents = GROUP_ROSTERS[session?.group] ?? [];
+  const remoteRoster =
+    remote.sessionId === session?.id ? remote.roster : [];
+  // Étudiants inscrits côté serveur mais absents du référentiel local de démo.
+  const extraStudents = remoteRoster
+    .filter(
+      (entry) =>
+        !localStudents.some(
+          (student) =>
+            student.id === entry.id || student.matricule === entry.matricule,
+        ),
+    )
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      matricule: entry.matricule,
+    }));
+  const students = [...localStudents, ...extraStudents];
 
   const isClosed =
     session && Object.prototype.hasOwnProperty.call(closedSessions, session.id);
+  const remoteClosed =
+    remote.sessionId === session?.id && Boolean(remote.closedAt);
   const activeQr = session ? qrSessions[session.id] : null;
   const qrToken = activeQr?.token ?? "INIT0000";
+  const sessionKey = session?.id;
+  const sessionGroup = session?.group;
+
+  // Synchronisation en temps réel avec le backend (scans depuis les téléphones).
+  useEffect(() => {
+    if (!sessionKey || isClosed || remoteClosed || !isBackendConnected()) {
+      return undefined;
+    }
+    let active = true;
+
+    async function poll() {
+      try {
+        const data = await api.attendance.getSession(sessionKey);
+        if (!active || !data) return;
+        const roster = Array.isArray(data.roster) ? data.roster : [];
+        setRemote({
+          sessionId: sessionKey,
+          roster,
+          closedAt: data.closedAt ?? null,
+        });
+
+        const local = GROUP_ROSTERS[sessionGroup] ?? [];
+        const statuses = {};
+        const presentNow = [];
+        roster.forEach((entry) => {
+          const match = local.find(
+            (student) =>
+              student.id === entry.id || student.matricule === entry.matricule,
+          );
+          const key = match?.id ?? entry.id;
+          statuses[key] = entry.status;
+          if (entry.status === "present") presentNow.push({ key, entry, match });
+        });
+        mergeRef.current(sessionKey, statuses);
+
+        const known = knownPresentRef.current;
+        if (known.sessionId === sessionKey && known.ids) {
+          const fresh = presentNow.filter((item) => !known.ids.has(item.key));
+          if (fresh.length > 0) {
+            const names = fresh
+              .map((item) => item.match?.name ?? item.entry.name)
+              .join(", ");
+            setScanNotice(
+              fresh.length > 1
+                ? `${names} ont scanné le QR code — Présents.`
+                : `${names} a scanné le QR code — Présent.`,
+            );
+          }
+        }
+        knownPresentRef.current = {
+          sessionId: sessionKey,
+          ids: new Set(presentNow.map((item) => item.key)),
+        };
+      } catch {
+        /* API momentanément indisponible : nouvel essai au prochain cycle */
+      }
+    }
+
+    poll();
+    const timer = window.setInterval(poll, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [sessionKey, sessionGroup, isClosed, remoteClosed]);
 
   useEffect(() => {
     if (session && !activeQr) {
@@ -1557,6 +1651,12 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   function setStatus(studentId, status) {
     if (isClosed) return;
     markStudentAttendance(session.id, studentId, status);
+    const student = students.find((item) => item.id === studentId);
+    if (student && isBackendConnected()) {
+      sync(() =>
+        api.attendance.mark(session.id, student.matricule ?? student.id, status),
+      );
+    }
     setScanNotice("");
     setCloseNotice("");
   }
@@ -1584,7 +1684,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
 
   function closeRollCall() {
     if (isClosed) return;
-    const { absents } = finalizeSessionAttendance(session);
+    const { absents } = finalizeSessionAttendance(session, students);
     setCloseNotice(
       absents > 0
         ? `Appel clôturé — ${absents} absence${
