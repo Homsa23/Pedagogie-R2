@@ -1,9 +1,9 @@
 import { departmentOfPromo, userDepartments } from "../scope.js";
 import express from "express";
-import { filter, find, insert, list, update } from "../db.js";
+import { filter, find, insert, list } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
-import { createNotification, frTimestamp, sameDepartment } from "../helpers.js";
+import { createNotification, sameDepartment } from "../helpers.js";
 import {
   absenceStats,
   elapsedWeeks,

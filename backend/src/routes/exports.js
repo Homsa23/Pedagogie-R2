@@ -49,7 +49,6 @@ function scopedSessions(req) {
   );
 }
 
-const TYPE_LABEL = { CM: "Cours (CM)", TD: "TD", TP: "TP" };
 const STATUS_FR = { presumee: "présumée", confirmee: "confirmée", levee: "levée" };
 const fmt = (value) => String(Math.round((Number(value) || 0) * 10) / 10).replace(".", ",");
 const hours = (value) => `${fmt(value)} h`;

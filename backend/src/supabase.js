@@ -81,9 +81,6 @@ async function pgDriver() {
         client.release();
       }
     },
-    async close() {
-      await pool.end();
-    },
   };
 }
 
@@ -126,7 +123,6 @@ async function restDriver() {
         if (error) throw new Error(error.message);
       }
     },
-    async close() {},
   };
 }
 
@@ -180,10 +176,4 @@ export function persistSupabase(name, documents) {
 /** Attend toutes les écritures en cours (amorçage CLI, arrêt du serveur). */
 export async function flushSupabase() {
   await Promise.all([...queues.values()]);
-}
-
-export async function closeSupabase() {
-  await flushSupabase();
-  await driver?.close();
-  driver = null;
 }

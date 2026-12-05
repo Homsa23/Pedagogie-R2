@@ -1,6 +1,6 @@
 # Schéma de base de données — PUI R2 Pédagogie
 
-Le backend utilise **Firebase Firestore** lorsqu'il est configuré, sinon un
+Le backend utilise **Supabase (PostgreSQL)** lorsqu'il est configuré, sinon un
 **stockage JSON local** (`backend/data/db.json`) avec la même structure. Les
 collections ci-dessous sont créées automatiquement au premier démarrage
 (amorçage si la base est vide).
@@ -322,7 +322,7 @@ erDiagram
 | `N2` | Décision d'exclusion, supervision, statistiques avec comparaison des départements, rapports hebdomadaires (lecture), exports PDF (PV avec QR), audit, consultation des vœux et attributions (lecture seule). |
 | `N3` | Supervision globale en lecture seule (dont synthèse des vœux et attributions). |
 
-## Index recommandés (Firestore)
+## Index recommandés
 
 - `sessions` : `promo`, `group`, `teacher`, `day + slot`
 - `absences` : `studentMatricule + module`, `sessionId`

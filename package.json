@@ -2,7 +2,7 @@
   "name": "pui-r2-pedagogie-stack",
   "version": "1.0.0",
   "private": true,
-  "description": "PUI — R2 Pédagogie : frontend React (Vite) + API REST Express/Firestore",
+  "description": "PUI — R2 Pédagogie : frontend React (Vite) + API REST Express/Supabase",
   "scripts": {
     "dev": "concurrently -n API,WEB -c blue,green \"npm --prefix backend run dev\" \"npm --prefix Pedagogie-R2 run dev\"",
     "dev:backend": "npm --prefix backend run dev",

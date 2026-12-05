@@ -9,7 +9,7 @@ info:
     `N3` recteur (supervision globale en lecture seule : toute requête d'écriture
     d'un compte N3 est refusée en 403, hormis la messagerie hiérarchique).
     Authentification par JWT (`Authorization: Bearer <token>`).
-    En l'absence de variables Firebase, l'API utilise un stockage JSON local et
+    En l'absence de variables Supabase, l'API utilise un stockage JSON local et
     s'amorce automatiquement avec un jeu de démonstration.
 servers:
   - url: http://localhost:8000

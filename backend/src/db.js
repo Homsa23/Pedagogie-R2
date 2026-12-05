@@ -53,7 +53,6 @@ export const store = {
   data: Object.fromEntries(COLLECTIONS.map((name) => [name, []])),
 };
 
-let firestore = null;
 let sequence = 0;
 
 function ensureDirs() {
@@ -79,39 +78,6 @@ function loadJson() {
 function writeJson() {
   ensureDirs();
   fs.writeFileSync(DB_FILE, JSON.stringify(store.data, null, 2), "utf8");
-}
-
-async function loadFirestore() {
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n");
-
-  if (!projectId || !clientEmail || !privateKey) return false;
-
-  try {
-    const adminModule = await import("firebase-admin");
-    const admin = adminModule.default ?? adminModule;
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert({ projectId, clientEmail, privateKey }),
-      });
-    }
-    firestore = admin.firestore();
-    for (const name of COLLECTIONS) {
-      const snapshot = await firestore.collection(name).get();
-      store.data[name] = snapshot.docs.map((doc) => doc.data());
-    }
-    store.mode = "firestore";
-    console.log(`[db] Firestore connecté (${projectId}).`);
-    return true;
-  } catch (error) {
-    console.warn(
-      "[db] Firestore indisponible, bascule sur le stockage JSON local :",
-      error.message,
-    );
-    firestore = null;
-    return false;
-  }
 }
 
 /** Supabase (PostgreSQL) : prioritaire si DATABASE_URL est défini. */
@@ -140,44 +106,19 @@ async function loadSupabase() {
 export async function initStore() {
   ensureDirs();
   if (await loadSupabase()) return store;
-  const useFirestore = await loadFirestore();
-  if (!useFirestore) {
-    const loaded = loadJson();
-    store.mode = "json";
-    console.log(
-      loaded
-        ? `[db] Stockage JSON chargé (${DB_FILE}).`
-        : "[db] Stockage JSON vide, prêt pour l'amorçage.",
-    );
-  }
+  const loaded = loadJson();
+  store.mode = "json";
+  console.log(
+    loaded
+      ? `[db] Stockage JSON chargé (${DB_FILE}).`
+      : "[db] Stockage JSON vide, prêt pour l'amorçage.",
+  );
   return store;
-}
-
-async function persistFirestore(name) {
-  if (!firestore) return;
-  const documents = store.data[name] ?? [];
-  const existing = await firestore.collection(name).get();
-  const batch = firestore.batch();
-  const keep = new Set(documents.map((doc) => String(doc.id)));
-  existing.docs.forEach((doc) => {
-    if (!keep.has(doc.id)) batch.delete(doc.ref);
-  });
-  documents.forEach((doc) => {
-    if (doc.id === undefined || doc.id === null) return;
-    batch.set(firestore.collection(name).doc(String(doc.id)), doc);
-  });
-  await batch.commit();
 }
 
 export function persist(name) {
   if (store.mode === "supabase") {
     persistSupabase(name, store.data[name] ?? []);
-    return;
-  }
-  if (firestore) {
-    persistFirestore(name).catch((error) =>
-      console.warn(`[db] Écriture Firestore impossible (${name}) :`, error.message),
-    );
     return;
   }
   writeJson();

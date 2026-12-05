@@ -13,7 +13,6 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pui-r2-test-"));
 process.env.PUI_DATA_DIR = path.join(TMP, "data");
 process.env.PUI_UPLOAD_DIR = path.join(TMP, "uploads");
 process.env.PUI_NO_LISTEN = "1";
-process.env.FIREBASE_PROJECT_ID = "";
 // jamais la base Supabase réelle pendant les tests
 process.env.DATABASE_URL = "";
 process.env.SUPABASE_URL = "";
@@ -1737,7 +1736,6 @@ describe("11. Règles du CDC : fenêtre d'appel (RG-09), seuil (RG-12), conflits
 
 /* ------------------------------------------------------------------------ */
 describe("12. Comptes de démo du CDC et isolement par département", () => {
-  const ids = (items) => items.map((item) => item.id);
 
   test("Comptes exigés : 2 chefs, 1 enseignant dans deux départements, étudiants endettés", () => {
     const users = list("users");

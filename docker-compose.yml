@@ -10,9 +10,6 @@ services:
       PORT: "8000"
       JWT_SECRET: "pui-r2-demo-secret-change-me"
       FRONTEND_ORIGIN: "http://localhost:3000"
-      FIREBASE_PROJECT_ID: "${FIREBASE_PROJECT_ID:-}"
-      FIREBASE_CLIENT_EMAIL: "${FIREBASE_CLIENT_EMAIL:-}"
-      FIREBASE_PRIVATE_KEY: "${FIREBASE_PRIVATE_KEY:-}"
     ports:
       - "8000:8000"
     healthcheck:

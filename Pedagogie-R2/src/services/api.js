@@ -252,7 +252,6 @@ async function checkResourceAccess(resourceId) {
 }
 
 export const api = {
-  baseUrl: BASE_URL,
   login,
   me,
   demoAccounts,
@@ -265,11 +264,6 @@ export const api = {
     list: (params = "") => request(`/api/sessions${params}`),
     create: (payload) =>
       request("/api/sessions", { method: "POST", body: payload }),
-    update: (id, payload) =>
-      request(`/api/sessions/${id}`, { method: "PUT", body: payload }),
-    remove: (id) => request(`/api/sessions/${id}`, { method: "DELETE" }),
-    validate: (payload) =>
-      request("/api/sessions/validate", { method: "POST", body: payload }),
     saveLevel: (payload) =>
       request("/api/sessions/bulk", { method: "POST", body: payload }),
     publish: (payload) =>

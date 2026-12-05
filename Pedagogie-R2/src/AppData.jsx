@@ -1357,82 +1357,6 @@ export function AppDataProvider({ children }) {
     return { ok: true };
   }
 
-  function createSession(input) {
-    // Verrou par niveau : publier la L3 ne verrouille pas les autres niveaux.
-    const levelOfInput = academicLevels.find((item) => item.name === (input.promo ?? "Licence 3"));
-    if (levelOfInput ? (edtLevelStatus[levelOfInput.id] ?? "brouillon") === "publie" : edtStatus === "publie") {
-      return {
-        ok: false,
-        error:
-          "EDT verrouillé après publication (E-06). Toute modification doit passer par une demande de rattrapage.",
-      };
-    }
-
-    const check = validateSessionDraft(input);
-    if (!check.ok) return check;
-
-    const newSession = {
-      id: nextId("ses"),
-      ...input,
-      status: "brouillon",
-    };
-
-    setSessions((current) => [...current, newSession]);
-    setW1Timeline((current) =>
-      current.map((step) =>
-        step.id === "w1-1"
-          ? { ...step, timestamp: nowTimestamp(), status: "done" }
-          : step.id === "w1-2"
-            ? { ...step, timestamp: nowTimestamp(), status: "current" }
-            : step,
-      ),
-    );
-    sync(() => api.sessions.create(newSession));
-    return { ok: true, session: newSession };
-  }
-
-  function publishEdt() {
-    if (edtStatus === "publie") return;
-
-    const ts = nowTimestamp();
-    setEdtStatus("publie");
-    setSessions((current) =>
-      current.map((item) =>
-        item.status === "brouillon" ? { ...item, status: "publiee" } : item,
-      ),
-    );
-    setW1Timeline([
-      {
-        id: "w1-1",
-        label: "Brouillon",
-        step: "Saisie des séances par le département (N1)",
-        status: "done",
-        timestamp: ts,
-      },
-      {
-        id: "w1-2",
-        label: "Validé",
-        step: "Vérification automatique conflits & disponibilité R13",
-        status: "done",
-        timestamp: ts,
-      },
-      {
-        id: "w1-3",
-        label: "Publié",
-        step: "Publication officielle et verrouillage de l'EDT",
-        status: "done",
-        timestamp: ts,
-      },
-    ]);
-
-    pushNotification({
-      targetRoles: ["A1", "A2"],
-      title: "Emploi du temps publié",
-      message:
-        "L'emploi du temps officiel du semestre 1 a été validé et verrouillé par le département (N1).",
-    });
-  }
-
   /**
    * Demande un QR signé au serveur. Si l'appel est déjà clôturé côté serveur
    * (409), la séance est marquée clôturée localement : le panneau affiche
@@ -3388,7 +3312,6 @@ export function AppDataProvider({ children }) {
   applyTimeGrid(activeSlots);
 
   const value = {
-    activeSlots,
     timeGrid: deptSettings.timeGrid ?? normalizeTimeGrid(DEFAULT_TIME_GRID),
     fetchRoomAvailability,
     loadFacultyCoverage,
@@ -3402,7 +3325,6 @@ export function AppDataProvider({ children }) {
     w1Timeline,
     absenceRecords,
     absenceThreshold,
-    setAbsenceThreshold,
     deptSettings,
     updateDeptSettings,
     flaggedStudents,
@@ -3422,13 +3344,9 @@ export function AppDataProvider({ children }) {
     toggleRoomStatus,
     addGroupToLevel,
     addAcademicLevel,
-    createSession,
-    publishEdt,
     saveLevelSessions,
     publishLevelEdt,
     validateLevelSessions,
-    validateSessionDraft,
-    levelConflictReport,
     getRoomAvailabilityForSlot,
     ensureQrSession,
     rotateQrSession,

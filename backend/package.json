@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "API REST PUI — R2 Pédagogie (Express + Supabase PostgreSQL / Firestore / fallback JSON)",
+  "description": "API REST PUI — R2 Pédagogie (Express + Supabase PostgreSQL / fallback JSON)",
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",
@@ -26,8 +26,5 @@
     "qrcode": "^1.5.4",
     "swagger-ui-express": "^5.0.1",
     "yaml": "^2.7.0"
-  },
-  "optionalDependencies": {
-    "firebase-admin": "^13.0.2"
   }
 }

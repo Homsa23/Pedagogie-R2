@@ -5,7 +5,7 @@ import { find, insert } from "./db.js";
 /*  Appels idempotents (PROGRES)                                               */
 /*  - L'en-tête Idempotency-Key est obligatoire (400 si absent ou vide).       */
 /*  - La clé, l'empreinte de la requête et la réponse sont persistées dans le  */
-/*    store (db.json / Firestore).                                             */
+/*    store (db.json / Supabase).                                              */
 /*  - Rejeu identique → réponse d'origine renvoyée (idempotent: true), sans    */
 /*    exécuter à nouveau le traitement.                                        */
 /*  - Même clé avec une autre portée, un autre acteur ou un autre contenu →    */

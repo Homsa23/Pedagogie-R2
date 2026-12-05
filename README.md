@@ -5,8 +5,7 @@ assiduité par QR code, ressources pédagogiques, workflows d'exclusion et
 transmission PROGRES.
 
 - **Frontend** : React 19 + Vite + Tailwind CSS 4 (`Pedagogie-R2/`)
-- **Backend** : Node.js + Express + Supabase (PostgreSQL), Firestore en option,
-  avec repli JSON automatique (`backend/`)
+- **Backend** : Node.js + Express + Supabase (PostgreSQL), avec repli JSON automatique (`backend/`)
 - **Documentation API** : Swagger UI `http://localhost:8000/docs`
 - **Spécification exportée** : [`docs/openapi.yaml`](./docs/openapi.yaml)
 
@@ -111,7 +110,7 @@ Jeu de démonstration du CDC (§7), ajouté automatiquement au démarrage, y com
 ├── backend/
 │   ├── src/
 │   │   ├── server.js        # Express, CORS, Swagger, erreurs
-│   │   ├── db.js            # Supabase, Firestore ou JSON local
+│   │   ├── db.js            # Supabase ou JSON local
 │   │   ├── supabase.js      # Stockage PostgreSQL (Supabase)
 │   │   ├── seed.js          # Jeu de démonstration
 │   │   ├── auth.js          # JWT + RBAC
@@ -142,9 +141,7 @@ Jeu de démonstration du CDC (§7), ajouté automatiquement au démarrage, y com
    Au démarrage, le backend crée la table `pui_documents` (RLS activé : pas
    d'accès via l'API publique Supabase) et, si elle est vide, y importe
    `backend/data/db.json`. Les tests automatisés n'utilisent jamais cette base.
-2. **Firestore** : définir `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` et
-   `FIREBASE_PRIVATE_KEY` dans `backend/.env` (voir `.env.example`).
-3. **Repli JSON** : sans ces variables, tout est persisté dans
+2. **Repli JSON** : sans ces variables, tout est persisté dans
    `backend/data/db.json`. Aucune configuration requise.
 
 ## 4. API — aperçu
@@ -195,9 +192,6 @@ docker compose up --build
 
 - Frontend : http://localhost:3000
 - API + Swagger : http://localhost:8000/docs
-
-Les variables Firestore peuvent être injectées via l'environnement
-(`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`).
 
 ## 6. Fonctionnalités
 

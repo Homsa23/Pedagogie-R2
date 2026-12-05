@@ -115,7 +115,7 @@
         <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-code"/></svg>JavaScript (ES modules)</span>
         <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-monitor"/></svg>React 19 · Vite 8 · Tailwind 4</span>
         <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-server"/></svg>Node.js · Express 4</span>
-        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-db"/></svg>Supabase PostgreSQL · Firestore · JSON</span>
+        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-db"/></svg>Supabase PostgreSQL · JSON fallback</span>
       </div>
     </div>
 
@@ -219,7 +219,7 @@
         <path d="M661 62 v86 a44 11 0 0 0 88 0 v-86" fill="#fff" stroke="#0f172a"/>
         <text x="705" y="98" text-anchor="middle" font-weight="700" font-size="11">Storage</text>
         <text x="705" y="114" text-anchor="middle" font-size="10" fill="#475569">Supabase PG</text>
-        <text x="705" y="128" text-anchor="middle" font-size="10" fill="#475569">Firestore</text>
+        <text x="705" y="128" text-anchor="middle" font-size="10" fill="#475569">(PostgreSQL)</text>
         <text x="705" y="142" text-anchor="middle" font-size="10" fill="#475569">or db.json</text>
       </g>
       <!-- external -->
@@ -307,7 +307,6 @@
     <tr><td><b>jsonwebtoken</b></td><td>9</td><td>Signs and verifies the login token (JWT, 8 h validity by default).</td></tr>
     <tr><td><b>bcryptjs</b></td><td>2.4</td><td>Password hashing (passwords are never stored in clear).</td></tr>
     <tr><td><b>pg</b> / <b>@supabase/supabase-js</b></td><td>8.23 · 2.120</td><td>Supabase via PostgreSQL connection string, or REST + secret key.</td></tr>
-    <tr><td><b>firebase-admin</b> (optional)</td><td>13</td><td>Alternative storage on Google Firestore.</td></tr>
     <tr><td><b>multer</b></td><td>1.4</td><td>Uploads (justifications, resources, attachments), 20 MB, type filter.</td></tr>
     <tr><td><b>pdfkit</b> · <b>qrcode</b></td><td>0.15 · 1.5</td><td>Server-side vector PDF exports with the UBMA header; QR images inside PDFs.</td></tr>
     <tr><td><b>swagger-ui-express</b> · yaml · cors · dotenv</td><td>5 · 2.7</td><td>API docs at <code>/docs</code>; CORS for the frontend origin; configuration from <code>.env</code>.</td></tr>
@@ -399,9 +398,9 @@
       <text x="683" y="61" text-anchor="middle" font-size="10" fill="#475569">+ write-through</text>
       <g text-anchor="middle">
         <rect x="630" y="80" width="107" height="70" rx="8" fill="#dcfce7"/><text x="683" y="102" font-weight="700" font-size="11" fill="#166534">1. Supabase</text><text x="683" y="118" font-size="10" fill="#166534">PostgreSQL</text><text x="683" y="132" font-size="9.5" fill="#166534">pui_documents (RLS)</text>
-        <rect x="630" y="162" width="107" height="62" rx="8" fill="#fef3c7"/><text x="683" y="184" font-weight="700" font-size="11" fill="#92400e">2. Firestore</text><text x="683" y="200" font-size="10" fill="#92400e">if Firebase vars</text>
-        <rect x="630" y="236" width="107" height="62" rx="8" fill="#dbeafe"/><text x="683" y="258" font-weight="700" font-size="11" fill="#1d4ed8">3. JSON file</text><text x="683" y="274" font-size="10" fill="#1d4ed8">backend/data/db.json</text>
-        <text x="683" y="322" font-size="10" fill="#475569">first match wins,</text><text x="683" y="336" font-size="10" fill="#475569">by environment variables</text>
+        <text x="683" y="190" font-size="10" fill="#475569">otherwise</text><text x="683" y="206" font-size="18" fill="#475569">↓</text>
+        <rect x="630" y="236" width="107" height="62" rx="8" fill="#dbeafe"/><text x="683" y="258" font-weight="700" font-size="11" fill="#1d4ed8">2. JSON file</text><text x="683" y="274" font-size="10" fill="#1d4ed8">backend/data/db.json</text>
+        <text x="683" y="322" font-size="10" fill="#475569">Supabase if configured</text><text x="683" y="336" font-size="10" fill="#475569">in backend/.env</text>
       </g>
     </svg>
     <div class="caption">Figure 2 — Request path: browser → api.js → Express middleware → route → in-memory store → persistent backend.</div>
@@ -485,7 +484,7 @@
     <tr><th style="width:24%">File</th><th>What it does</th></tr>
     <tr><td><code>server.js</code></td><td>Builds the Express app, mounts routes under <code>/api</code>, Swagger at <code>/docs</code>, health check, error handler, starts the scheduler.</td></tr>
     <tr><td><code>auth.js</code></td><td>JWT issue/verify, <code>requireAuth</code>, <code>requireRole</code>, role list.</td></tr>
-    <tr><td><code>db.js</code> · <code>supabase.js</code></td><td>In-memory collections with <code>list / find / insert / update / remove</code>; persistence to Supabase (queue + diff), Firestore or JSON.</td></tr>
+    <tr><td><code>db.js</code> · <code>supabase.js</code></td><td>In-memory collections with <code>list / find / insert / update / remove</code>; persistence to Supabase (queue + diff) or the JSON file.</td></tr>
     <tr><td><code>scope.js</code> · <code>rooms.js</code></td><td>Department isolation helpers (<code>ownsPromo</code>, <code>scopeByPromo</code>) and room allocation / live availability.</td></tr>
     <tr><td><code>analytics.js</code></td><td>Pure logic: <code>sessionConflict</code> (RG-04 to RG-07), weekly report, statistics, room occupancy, time-grid generator, faculty coverage.</td></tr>
     <tr><td><code>settings.js</code></td><td>Department P-00 settings: absence threshold, CM counting, TD/TP weights, reference loads, time grid (normal / Ramadan).</td></tr>
@@ -544,14 +543,13 @@
       <ol class="small" style="margin:0; padding-left:16px">
         <li><code>DATABASE_URL</code> set → Supabase via PostgreSQL driver (<code>pg</code>), schema created automatically.</li>
         <li><code>SUPABASE_URL</code> + <code>SUPABASE_SECRET_KEY</code> → Supabase via REST (run <code>backend/supabase/schema.sql</code> once). Publishable/anon keys are refused.</li>
-        <li>Firebase variables → Firestore.</li>
         <li>Nothing set → <code>backend/data/db.json</code> (zero configuration).</li>
       </ol>
       <p class="small muted" style="margin:4px 0 0">On first connection to an empty Supabase table, the existing <code>db.json</code> is imported.</p>
     </div>
     <div class="card">
       <h4><svg class="ico"><use href="#i-clock"/></svg>Why in-memory + write-through?</h4>
-      <p class="small">Reads are instant (the dataset of one faculty fits easily in memory), business checks such as conflict detection scan collections without extra queries, and the same code works with three storage engines. Writes are queued and diffed so only changed documents are sent to Supabase.</p>
+      <p class="small">Reads are instant (the dataset of one faculty fits easily in memory), business checks such as conflict detection scan collections without extra queries, and the same code works with Supabase or the JSON file. Writes are queued and diffed so only changed documents are sent to Supabase.</p>
       <p class="small muted" style="margin:0">Trade-off: one API instance at a time (fine for a faculty-level deployment and the hackathon).</p>
     </div>
   </div>
@@ -756,7 +754,6 @@ cd Pedagogie-R2 &amp;&amp; npm run dev # app on :3000 (HTTPS)</p>
         <tr><td><code>FRONTEND_ORIGIN</code></td><td>Allowed CORS origin</td></tr>
         <tr><td><code>DATABASE_URL</code></td><td>Supabase PostgreSQL URI</td></tr>
         <tr><td><code>SUPABASE_URL</code> + <code>SUPABASE_SECRET_KEY</code></td><td>Supabase REST mode</td></tr>
-        <tr><td><code>FIREBASE_*</code></td><td>Firestore mode</td></tr>
         <tr><td><code>SCHEDULER_INTERVAL_MS</code></td><td>Scheduler tick (60000)</td></tr>
       </table>
       <p class="small muted" style="margin:4px 0 0">Template: <code>backend/.env.example</code>. Never commit a real <code>.env</code>.</p>
@@ -791,7 +788,7 @@ npm --prefix Pedagogie-R2 run build  # production build</p>
   <p class="lead">Short, accurate answers to the questions a jury, a supervisor or a developer is most likely to ask.</p>
 
   <div class="qa-grid">
-  <div class="qa"><b>What is the architecture?</b>A React single-page app (Vite, Tailwind) talking JSON over HTTPS to a stateless Node.js/Express REST API. The API keeps data in memory and writes through to Supabase PostgreSQL (or Firestore, or a local JSON file).</div>
+  <div class="qa"><b>What is the architecture?</b>A React single-page app (Vite, Tailwind) talking JSON over HTTPS to a stateless Node.js/Express REST API. The API keeps data in memory and writes through to Supabase PostgreSQL (or a local JSON file when Supabase is not configured).</div>
   <div class="qa"><b>Why JavaScript on both sides?</b>One language for the whole team, and the business logic (<code>analytics.js</code>) is literally shared: the same conflict and statistics code runs on the server and in the browser for offline mode.</div>
   <div class="qa"><b>How do you prevent timetable conflicts?</b>Every save goes through <code>sessionConflict</code> on the server: teacher (RG-04, across departments), room (RG-05, faculty-wide, allocated rooms only, R13 maintenance), group (RG-06, CM blocks the whole section), capacity and room type (RG-07). A conflict returns HTTP 409 with an explanation, and the editor shows live room status before saving.</div>
   <div class="qa"><b>How is QR attendance protected against cheating?</b>The token is signed with HMAC-SHA256, lives 20 seconds, previous tokens are revoked at each renewal, the student must be enrolled in that session, and can scan only once. Scanning uses the camera only (no code to type).</div>
