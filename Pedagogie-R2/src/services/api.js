@@ -307,6 +307,9 @@ export const api = {
         body: { records },
       }),
   },
+  absences: {
+    list: () => request("/api/absences"),
+  },
   justificatifs: {
     submit: (absenceId, file, note) => {
       const form = new FormData();

@@ -353,6 +353,7 @@ paths:
     post:
       tags: [Présences & QR (M2 / W2)]
       summary: Clôturer l'appel, créer les absences et alertes de seuil
+      description: Clôture l'appel du jour (un appel par séance et par date). Chaque absent reçoit une absence unique pour (étudiant, séance, date) — une séance hebdomadaire manquée plusieurs semaines compte plusieurs absences ; notification de l'étudiant et alerte de seuil (A1 + N1).
       parameters:
         - { in: path, name: sessionId, required: true, schema: { type: string } }
       requestBody:

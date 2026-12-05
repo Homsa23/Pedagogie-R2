@@ -48,6 +48,17 @@ export function frDate(date = new Date()) {
   return `${String(date.getDate()).padStart(2, "0")} ${months[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+const FR_MONTHS = ["janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"];
+
+/** « 01 déc. 2026 » → « 2026-12-01 » (null si le format est inconnu). */
+export function frDateToIso(value) {
+  const match = /^(\d{1,2})\s+([a-zéû]+)\.?\s+(\d{4})$/i.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const month = FR_MONTHS.indexOf(match[2].toLowerCase().replace(/\.$/, ""));
+  if (month < 0) return null;
+  return `${match[3]}-${String(month + 1).padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+}
+
 /**
  * Notification événementielle (N-01 / N-02).
  *  - targetRoles : rôles destinataires ;

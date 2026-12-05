@@ -21,6 +21,7 @@ const { issueQrToken } = await import("../src/qr.js");
 const { list } = await import("../src/db.js");
 const { computeAutoAssignments } = await import("../src/wishLogic.js");
 const { sendWeeklyReport } = await import("../src/routes/reports.js");
+const { setClock } = await import("../src/clock.js");
 
 let server;
 let BASE;
@@ -1356,5 +1357,76 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     const dean = await call("GET", "/api/stats/overview", { as: "n2" });
     assert.equal(dean.status, 200);
     assert.ok(dean.body.departments.some((dept) => dept.name === "Département Informatique" && dept.rawHours > 0));
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("9. Appel → absences étudiant : une absence par séance ET par semaine", () => {
+  const SADAOUI = "202331045891"; // studentG1 — déjà 1 absence seedée en Algorithmique (ses-1)
+  const algo = async () =>
+    (await call("GET", `/api/absences/stats/${SADAOUI}`, { as: "studentG1" })).body.stats.find((row) => row.name === "Algorithmique");
+  const algoAbsences = async () =>
+    (await call("GET", "/api/absences", { as: "studentG1" })).body.filter((item) => item.module === "Algorithmique");
+  const closeSes1 = (records = {}) => call("POST", "/api/attendance/sessions/ses-1/close", { as: "teacher", body: { records } });
+
+  after(() => setClock(null));
+
+  test("Semaine 1 : l'appel clôturé ajoute l'absence au profil et notifie l'étudiant", async () => {
+    const before = await algo();
+    assert.equal(before.unjustified, 1);
+    setClock("2026-12-06T08:20:00"); // dimanche, ses-1 (Algorithmique G1, 08:00)
+    const roster = await call("GET", "/api/attendance/sessions/ses-1", { as: "teacher" });
+    assert.equal(roster.body.date, "2026-12-06");
+    assert.equal(roster.body.closedAt, null);
+    const close = await closeSes1();
+    assert.equal(close.status, 200);
+    assert.ok(close.body.absences.some((item) => item.studentMatricule === SADAOUI && item.isoDate === "2026-12-06"));
+    const after1 = await algo();
+    assert.equal(after1.unjustified, 2, "compteur du module incrémenté");
+    assert.ok(after1.rate > before.rate, "taux d'absence recalculé");
+    assert.equal(after1.overThreshold, false);
+    const absences = await algoAbsences();
+    assert.ok(absences.some((item) => item.isoDate === "2026-12-06" && item.date === "06 déc. 2026" && item.status === "non_justifiee"));
+    const notif = (await call("GET", "/api/notifications", { as: "studentG1" })).body.filter((item) => item.title === "Absence enregistrée (Algorithmique)");
+    assert.equal(notif.length, 1);
+    // Re-clôture le même jour : idempotent, aucune absence en double.
+    const again = await closeSes1();
+    assert.equal(again.body.alreadyClosed, true);
+    assert.equal((await algo()).unjustified, 2);
+  });
+
+  test("Semaine 2 : la même séance hebdomadaire se rouvre, l'absence compte à nouveau et déclenche le seuil", async () => {
+    setClock("2026-12-13T08:20:00"); // dimanche suivant
+    const roster = await call("GET", "/api/attendance/sessions/ses-1", { as: "teacher" });
+    assert.equal(roster.body.closedAt, null, "nouvel appel pour la nouvelle date");
+    assert.ok(roster.body.roster.every((student) => student.status === "pending"), "présences de la semaine passée non reprises");
+    assert.equal((await call("POST", "/api/attendance/sessions/ses-1/qr", { as: "teacher" })).status, 200, "QR à nouveau disponible");
+    const close = await closeSes1();
+    assert.equal(close.status, 200);
+    assert.ok(close.body.alerts.some((alert) => alert.studentMatricule === SADAOUI && alert.module === "Algorithmique" && alert.count === 3));
+    const stats = await algo();
+    assert.equal(stats.unjustified, 3);
+    assert.equal(stats.overThreshold, true);
+    assert.deepEqual((await algoAbsences()).map((item) => item.isoDate).sort(), ["2026-12-01", "2026-12-06", "2026-12-13"]);
+    const studentNotifs = (await call("GET", "/api/notifications", { as: "studentG1" })).body;
+    assert.equal(studentNotifs.filter((item) => item.title === "Absence enregistrée (Algorithmique)").length, 2);
+    assert.ok(studentNotifs.some((item) => item.title === "Seuil d'absence franchi (Algorithmique)"));
+    const n1 = (await call("GET", "/api/notifications", { as: "n1" })).body;
+    assert.ok(n1.some((item) => item.title === "Seuil d'absence franchi (Algorithmique)" && item.targetMatricule === SADAOUI));
+    // Le chef de département voit les 3 absences (justificatifs / exclusion).
+    const all = (await call("GET", "/api/absences", { as: "n1" })).body.filter((item) => item.studentMatricule === SADAOUI && item.module === "Algorithmique");
+    assert.equal(all.length, 3);
+  });
+
+  test("Étudiant présent : aucune absence ajoutée", async () => {
+    setClock("2026-12-20T08:20:00");
+    const roster = (await call("GET", "/api/attendance/sessions/ses-1", { as: "teacher" })).body.roster;
+    const sadaoui = roster.find((student) => student.matricule === SADAOUI);
+    await call("POST", "/api/attendance/sessions/ses-1/mark", { as: "teacher", body: { studentId: sadaoui.id, status: "present" } });
+    const close = await closeSes1();
+    assert.equal(close.status, 200);
+    assert.ok(!close.body.absences.some((item) => item.studentMatricule === SADAOUI));
+    assert.equal((await algo()).unjustified, 3);
+    setClock(null);
   });
 });

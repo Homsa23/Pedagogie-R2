@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { find, insert, list, replaceCollection } from "./db.js";
 import { buildGrades } from "./progresGrades.js";
+import { frDateToIso } from "./helpers.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Référentiel PUI — R2 (jeu de démonstration)                                */
@@ -624,6 +625,7 @@ function buildAbsences() {
     module,
     sessionId,
     date,
+    isoDate: frDateToIso(date),
     slot,
     status: "non_justifiee",
     justificatif: null,

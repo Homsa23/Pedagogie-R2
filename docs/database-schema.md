@@ -126,6 +126,7 @@ erDiagram
     ATTENDANCE {
         string id PK
         string sessionId FK
+        string date "AAAA-MM-JJ — un appel par séance et par date"
         map records "userId -> present|absent"
         string closedAt
         int absents
@@ -142,7 +143,8 @@ erDiagram
         string studentMatricule FK
         string module FK
         string sessionId FK
-        string date
+        string date "libellé FR (01 déc. 2026)"
+        string isoDate "AAAA-MM-JJ — unicité (étudiant, séance, date)"
         string status "non_justifiee | en_attente | justifiee | refusee"
         map justificatif
     }
@@ -368,3 +370,13 @@ erDiagram
   salle = créneaux réservés / 30 (45 h), global hors salles en maintenance.
 - **Notifications** : `targetTab` / `targetId` servent au lien profond (clic → onglet),
   `targetPromo` / `targetGroup` restreignent les A1, `targetTeacher` restreint les A2.
+
+## Appel et absences étudiants (séances hebdomadaires)
+
+Les séances de l'EDT reviennent chaque semaine : l'appel (`attendance`) est donc identifié par
+`(sessionId, date)`. La clôture crée une absence `non_justifiee` par étudiant absent, unique pour
+`(studentMatricule, sessionId, isoDate)` — la même séance manquée deux semaines de suite compte
+deux absences. Chaque clôture recalcule le compteur et le taux du module (`GET
+/api/absences/stats/:matricule`), notifie l'étudiant et, au seuil (≥ 3 non justifiées ou ≥ 20 %
+du volume horaire), l'étudiant et N1. Le frontend relit `GET /api/absences` toutes les 5 s : le
+profil étudiant et les écrans N1 se mettent à jour sans rechargement, sur tout appareil.

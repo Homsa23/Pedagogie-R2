@@ -871,6 +871,21 @@ export function AppDataProvider({ children }) {
   const [exams, setExams] = useState(INITIAL_EXAMS);
   const [localWeeklyReports, setLocalWeeklyReports] = useState([]);
 
+  // Les séances de l'EDT reviennent chaque semaine : à minuit, l'état des
+  // appels du jour (QR, présences, clôtures) repart à zéro.
+  useEffect(() => {
+    let day = new Date().toDateString();
+    const timer = window.setInterval(() => {
+      const current = new Date().toDateString();
+      if (current === day) return;
+      day = current;
+      setClosedSessions({});
+      setLiveAttendance({});
+      setQrSessions({});
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     let active = true;
 
@@ -882,6 +897,15 @@ export function AppDataProvider({ children }) {
       } catch {
         /* API indisponible : on conserve les notifications locales */
       }
+      // Absences (W2) : source de vérité = serveur. Un appel clôturé sur le
+      // téléphone de l'enseignant apparaît en ≤ 5 s dans le profil de
+      // l'étudiant (compteurs, taux, seuil) et chez N1 (alertes, justificatifs).
+      try {
+        const records = await api.absences.list();
+        if (active && Array.isArray(records)) setAbsenceRecords(records);
+      } catch {
+        /* hors ligne : on conserve les absences locales */
+      }
     }
 
     refreshNotifications();
@@ -890,6 +914,7 @@ export function AppDataProvider({ children }) {
     const onAuth = () => {
       if (!getToken()) {
         setWishes(INITIAL_WISHES);
+        setAbsenceRecords(INITIAL_ABSENCE_RECORDS);
         setTeacherAbsences(INITIAL_TEACHER_ABSENCES);
         setExams(INITIAL_EXAMS);
         setLocalWeeklyReports([]);
@@ -1567,6 +1592,7 @@ export function AppDataProvider({ children }) {
       module: session.module,
       sessionId: session.id,
       date: shortDate(),
+      isoDate: localIsoDate(),
       slot: slotRangeLabel(session.slot),
       status: "non_justifiee",
       justificatif: null,
@@ -1598,10 +1624,12 @@ export function AppDataProvider({ children }) {
               const match = data.absences.find(
                 (item) =>
                   item.sessionId === session.id &&
-                  item.studentMatricule === record.studentMatricule,
+                  item.studentMatricule === record.studentMatricule &&
+                  Boolean(record.isoDate) &&
+                  item.isoDate === record.isoDate,
               );
               return match
-                ? { ...record, id: match.id, date: match.date ?? record.date }
+                ? { ...record, id: match.id, date: match.date ?? record.date, isoDate: match.isoDate ?? record.isoDate }
                 : record;
             }),
           );
@@ -2895,7 +2923,8 @@ export function AppDataProvider({ children }) {
         unjustified,
         justified,
         rate,
-        overThreshold: unjustified >= absenceThreshold,
+        // Même règle que le serveur : seuil atteint ou ≥ 20 % du volume horaire.
+        overThreshold: unjustified >= absenceThreshold || rate >= 20,
       };
     });
   }

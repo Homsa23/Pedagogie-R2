@@ -14,12 +14,15 @@ import { recordAudit } from "../audit.js";
 import {
   createNotification,
   frDate,
+  frDateToIso,
   normalizeSize,
   slotRangeLabel,
 } from "../helpers.js";
 import { issueQrToken, verifyQrToken, QR_TTL_SECONDS } from "../qr.js";
 import { justificatifUpload } from "../upload.js";
 import { recordRollCall } from "./teacherAbsences.js";
+import { now as clockNow } from "../clock.js";
+import { localIsoDate } from "../analytics.js";
 
 const router = express.Router();
 
@@ -34,15 +37,32 @@ function teacherOwnsSession(user, session) {
   return user.role === "N1" || session.teacher === user.name;
 }
 
-function getAttendance(sessionId) {
-  return find("attendance", (item) => item.sessionId === sessionId) ?? null;
+/** Date (AAAA-MM-JJ) de l'appel en cours : les séances de l'EDT reviennent chaque semaine. */
+function today() {
+  return localIsoDate(clockNow());
 }
 
-function upsertAttendance(sessionId) {
-  const existing = getAttendance(sessionId);
+/** Date d'un appel ; les anciens enregistrements sans date prennent celle de leur création. */
+function attendanceDate(item) {
+  return item.date ?? (item.createdAt ? localIsoDate(new Date(item.createdAt)) : null);
+}
+
+/** Date ISO d'une absence (anciens enregistrements : date française « 01 déc. 2026 »). */
+export function absenceIsoDate(item) {
+  return item.isoDate ?? frDateToIso(item.date);
+}
+
+/** Appel d'une séance pour un jour donné (un appel par séance et par date). */
+function getAttendance(sessionId, date = today()) {
+  return find("attendance", (item) => item.sessionId === sessionId && attendanceDate(item) === date) ?? null;
+}
+
+function upsertAttendance(sessionId, date = today()) {
+  const existing = getAttendance(sessionId, date);
   if (existing) return existing;
   return insert("attendance", {
     sessionId,
+    date,
     records: {},
     closedAt: null,
     createdAt: new Date().toISOString(),
@@ -103,7 +123,7 @@ router.post(
       return res.status(409).json({ error: "L'appel de cette séance est clôturé." });
     }
     const record = issueQrToken(session.id);
-    recordRollCall(session.id);
+    recordRollCall(session.id, clockNow());
     recordAudit({
       req,
       action: "ATTENDANCE_QR_ISSUE",
@@ -237,6 +257,7 @@ router.get(
     const records = attendance?.records ?? {};
     res.json({
       session,
+      date: today(),
       closedAt: attendance?.closedAt ?? null,
       roster: roster.map((student) => ({
         id: student.id,
@@ -274,7 +295,7 @@ router.post(
         item.matricule === String(studentId),
     );
     if (!student) return res.status(404).json({ error: "Étudiant introuvable." });
-    recordRollCall(session.id);
+    recordRollCall(session.id, clockNow());
     const record = upsertAttendance(session.id);
     const records = { ...(record.records ?? {}) };
     records[student.id] = status;
@@ -304,7 +325,7 @@ router.post(
       });
     }
 
-    recordRollCall(session.id);
+    recordRollCall(session.id, clockNow());
     const record = existing ?? upsertAttendance(session.id);
     const provided = req.body?.records ?? {};
     const roster = rosterForGroup(session.group);
@@ -324,13 +345,18 @@ router.post(
       if (normalized === "absent") absentStudents.push(student);
     });
 
+    // Une absence par étudiant, par séance ET par date : la même séance
+    // hebdomadaire manquée deux semaines de suite compte deux absences.
+    const day = attendanceDate(record) ?? today();
+    const dayDate = new Date(`${day}T12:00:00`);
     const createdAbsences = [];
     absentStudents.forEach((student) => {
       const already = find(
         "absences",
         (item) =>
           item.sessionId === session.id &&
-          item.studentMatricule === student.matricule,
+          item.studentMatricule === student.matricule &&
+          absenceIsoDate(item) === day,
       );
       if (already) return;
       createdAbsences.push(
@@ -341,7 +367,8 @@ router.post(
           promo: session.promo,
           module: session.module,
           sessionId: session.id,
-          date: frDate(),
+          date: frDate(dayDate),
+          isoDate: day,
           slot: slotRangeLabel(session.slot),
           status: "non_justifiee",
           justificatif: null,
@@ -407,7 +434,7 @@ router.post(
       createdAbsences: createdAbsences.length,
       absences: createdAbsences,
       alerts,
-      attendance: { sessionId: session.id, records, closedAt: new Date().toISOString() },
+      attendance: { sessionId: session.id, date: day, records, closedAt: new Date().toISOString() },
     });
   },
 );
