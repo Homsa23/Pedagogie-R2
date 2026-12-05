@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   CalendarCheck,
@@ -214,15 +214,24 @@ function weeklyPrintSections(report) {
   ];
 }
 
-function TeacherReportRow({ row }) {
+function TeacherReportRow({ row, receipt = null }) {
   return (
     <li className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] font-semibold text-night">{row.teacherName}</p>
-        <Pill className={row.status === "complet" ? "bg-[#DCFCE7] text-[#166534]" : "bg-[#FEF3C7] text-[#92400E]"}>
-          {row.status === "complet" ? "Complet" : "Absences signalées"}
-        </Pill>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {receipt === "received" && (
+            <Pill className="bg-[#DCFCE7] text-[#166534]">{`Reçu le ${row.submission?.submittedAt ?? ""}`}</Pill>
+          )}
+          {receipt === "pending" && <Pill className="bg-[#FEF3C7] text-[#92400E]">En attente de l'enseignant</Pill>}
+          <Pill className={row.status === "complet" ? "bg-[#DCFCE7] text-[#166534]" : "bg-[#FEF3C7] text-[#92400E]"}>
+            {row.status === "complet" ? "Complet" : "Absences signalées"}
+          </Pill>
+        </div>
       </div>
+      {row.submission?.note ? (
+        <p className="mt-1.5 text-[11px] italic text-slate-600">{`« ${row.submission.note} »`}</p>
+      ) : null}
       <dl className="mt-2 grid grid-cols-3 gap-2 text-[11px] sm:grid-cols-6">
         {[
           ["CM", row.taught.CM],
@@ -270,10 +279,42 @@ function TeacherReportRow({ row }) {
   );
 }
 
-export function WeeklyReportsView({ user, readOnly = false, initialWeek = null }) {
-  const { loadWeeklyReport, sendWeeklyReport } = useAppData();
-  const [week, setWeek] = useState(initialWeek);
+function WeeklyKpis({ totals, weights }) {
+  return (
+    <>
+      <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <Kpi label="Séances assurées" value={totals.sessions} hint={`${totals.CM} CM · ${totals.TD} TD · ${totals.TP} TP`} />
+        <Kpi label="Heures brutes" value={hours(totals.rawHours)} hint={`${hours(totals.weightedHours)} pondérées`} />
+        <Kpi label="Absences enseignants" value={totals.absences} hint={hours(totals.absenceHours)} />
+        <Kpi label="Séances à rattraper" value={totals.toMakeUp} />
+      </div>
+      <p className="mt-2 text-[10px] text-slate-500">
+        {`Heures pondérées = (CM + TD × ${fmt(weights?.pondTD ?? 0.75)} + TP × ${fmt(weights?.pondTP ?? 0.5)}) × 1,5 h`}
+      </p>
+    </>
+  );
+}
+
+/**
+ * Rapports hebdomadaires — circuit enseignant (A2) → chef de département (N1) → doyen (N2).
+ *  - N1 : consulte les rapports reçus de ses enseignants et les transmet au doyen ;
+ *  - N2 / N3 : consultent les rapports transmis par chaque chef de département.
+ */
+/** Semaine ciblée par une notification cliquée juste avant le montage de la vue. */
+function recentWeeklyTarget() {
+  const nav = typeof window !== "undefined" ? window.__puiLastNavigation : null;
+  return nav && nav.tab === "pilotage" && Date.now() - nav.at < 4000 && /^\d{4}-\d{2}-\d{2}$/.test(nav.id ?? "") ? nav.id : null;
+}
+
+export function WeeklyReportsView({ user, initialWeek = null }) {
+  const { loadWeeklyReport, forwardWeeklyReportToDean } = useAppData();
+  const role = user?.role;
+  const isHead = role === "N1";
+  const [week, setWeek] = useState(() => initialWeek ?? recentWeeklyTarget());
+  const sectionRef = useRef(null);
+  const [scrollPending, setScrollPending] = useState(() => Boolean(recentWeeklyTarget()));
   const [report, setReport] = useState(null);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -294,42 +335,69 @@ export function WeeklyReportsView({ user, readOnly = false, initialWeek = null }
   useEffect(() => {
     const onNavigate = (event) => {
       const id = event.detail?.id;
-      if (event.detail?.tab === "pilotage" && /^\d{4}-\d{2}-\d{2}$/.test(id ?? "")) setWeek(id);
+      if (event.detail?.tab === "pilotage" && /^\d{4}-\d{2}-\d{2}$/.test(id ?? "")) {
+        setWeek(id);
+        setScrollPending(true);
+      }
     };
     window.addEventListener("pui:navigate", onNavigate);
     return () => window.removeEventListener("pui:navigate", onNavigate);
   }, []);
 
-  async function handleSend() {
+  // Lien profond depuis une notification : la vue défile jusqu'au rapport une fois chargé.
+  useEffect(() => {
+    if (!scrollPending || !report) return undefined;
+    // L'onglet peut encore être masqué (changement d'onglet en cours) : on attend qu'il soit affiché.
+    let tries = 0;
+    let timer;
+    const attempt = () => {
+      const el = sectionRef.current;
+      if (el && el.offsetParent !== null) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        setScrollPending(false);
+      } else if (tries++ < 20) {
+        timer = setTimeout(attempt, 100);
+      } else {
+        setScrollPending(false);
+      }
+    };
+    timer = setTimeout(attempt, 50);
+    return () => clearTimeout(timer);
+  }, [scrollPending, report]);
+
+  async function handleForward() {
     setBusy(true);
-    const result = await sendWeeklyReport(report?.week);
+    const result = await forwardWeeklyReportToDean({ week: report?.week, note }, user);
     setBusy(false);
-    setFeedback(
-      result.ok
-        ? { tone: "success", text: "Rapport généré et envoyé au chef de département — notification créée." }
-        : { tone: "error", text: result.error },
-    );
+    if (result.ok) {
+      setNote("");
+      setFeedback({ tone: "success", text: "Rapport transmis au Doyen (N2) — notification envoyée." });
+    } else {
+      setFeedback({ tone: "error", text: result.error });
+    }
     load(report?.week);
   }
 
+  const received = report?.received ?? 0;
+  const headerPill = !report ? null : isHead ? (
+    report.forwardedToDean ? (
+      <Pill className="bg-[#DCFCE7] text-[#166534]">{`Transmis au Doyen le ${report.forwardedAt}`}</Pill>
+    ) : (
+      <Pill className="bg-slate-100 text-slate-600">{`${received} reçu(s) · ${report.pending ?? 0} en attente`}</Pill>
+    )
+  ) : (
+    <Pill className="bg-slate-100 text-slate-600">Lecture seule</Pill>
+  );
+
   return (
-    <section aria-labelledby="weekly-title" className={cardClasses}>
-      <SectionTitle
-        id="weekly-title"
-        icon={ClipboardList}
-        aside={
-          report ? (
-            <Pill className={report.sent ? "bg-[#DCFCE7] text-[#166534]" : "bg-slate-100 text-slate-600"}>
-              {report.sent ? `Envoyé le ${report.sentAt}` : "Non envoyé"}
-            </Pill>
-          ) : null
-        }
-      >
+    <section ref={sectionRef} aria-labelledby="weekly-title" className={`scroll-mt-4 ${cardClasses}`}>
+      <SectionTitle id="weekly-title" icon={ClipboardList} aside={headerPill}>
         Rapports hebdomadaires
       </SectionTitle>
       <p className="mt-1.5 text-xs text-slate-500">
-        Séances assurées par enseignant (CM, TD, TP), heures brutes et pondérées, absences (déclarées ou
-        détectées +15 min sans appel) et séances à rattraper. Envoi automatique le jeudi soir.
+        {isHead
+          ? "Chaque enseignant envoie son rapport de la semaine (séances CM, TD, TP, heures, absences et séances à rattraper). Consultez les rapports reçus puis transmettez-les au Doyen."
+          : "Rapports hebdomadaires transmis par les chefs de département (activité et absences des enseignants), en lecture seule."}
       </p>
 
       <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -345,17 +413,11 @@ export function WeeklyReportsView({ user, readOnly = false, initialWeek = null }
           >
             {(report?.weeks ?? []).map((item) => (
               <option key={item.week} value={item.week}>
-                {`${item.label}${item.sent ? " ✓" : ""}`}
+                {`${item.label}${item.forwarded ? " ✓" : isHead && item.received > 0 ? ` (${item.received})` : ""}`}
               </option>
             ))}
           </select>
         </div>
-        {!readOnly && (
-          <button type="button" disabled={busy || !report} onClick={handleSend} className={primaryButtonClasses}>
-            <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
-            Générer & envoyer le rapport de la semaine
-          </button>
-        )}
         <button
           type="button"
           disabled={!report}
@@ -379,51 +441,123 @@ export function WeeklyReportsView({ user, readOnly = false, initialWeek = null }
         </div>
       )}
 
-      {report && (
+      {report && isHead && (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Kpi label="Séances assurées" value={report.totals.sessions} hint={`${report.totals.CM} CM · ${report.totals.TD} TD · ${report.totals.TP} TP`} />
-            <Kpi label="Heures brutes" value={hours(report.totals.rawHours)} hint={`${hours(report.totals.weightedHours)} pondérées`} />
-            <Kpi label="Absences enseignants" value={report.totals.absences} hint={hours(report.totals.absenceHours)} />
-            <Kpi label="Séances à rattraper" value={report.totals.toMakeUp} />
+          <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <p className="text-[13px] font-semibold text-night">Envoyer au Doyen (N2)</p>
+            <p className="mt-0.5 text-[11px] text-slate-600">
+              {received > 0
+                ? `${received} rapport(s) d'enseignant reçu(s) seront transmis au Doyen.`
+                : "Aucun rapport d'enseignant reçu pour cette semaine : la transmission au Doyen sera possible dès le premier envoi."}
+            </p>
+            {report.forwardedToDean && (
+              <p className="mt-1 text-[11px] font-medium text-[#166534]">
+                {`Transmis au Doyen le ${report.forwardedAt} par ${report.forwardedBy}`}
+              </p>
+            )}
+            <label htmlFor="weekly-forward-note" className={`${labelClasses} mt-2 block`}>
+              Commentaire pour le Doyen (facultatif)
+            </label>
+            <textarea
+              id="weekly-forward-note"
+              rows={2}
+              maxLength={1000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              className={inputClasses}
+            />
+            <button type="button" disabled={busy || received === 0} onClick={handleForward} className={`${primaryButtonClasses} mt-2`}>
+              <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+              {report.forwardedToDean ? "Renvoyer au Doyen (N2)" : "Envoyer au Doyen (N2)"}
+            </button>
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">
-            {`Heures pondérées = (CM + TD × ${fmt(report.weights?.pondTD ?? 0.75)} + TP × ${fmt(report.weights?.pondTP ?? 0.5)}) × 1,5 h`}
-          </p>
+          <WeeklyKpis totals={report.totals} weights={report.weights} />
           <ul className="mt-3 space-y-2">
             {report.teachers.map((row) => (
-              <TeacherReportRow key={row.teacherName} row={row} />
+              <TeacherReportRow key={row.teacherMatricule ?? row.teacherName} row={row} receipt={row.submission ? "received" : "pending"} />
             ))}
           </ul>
           {report.teachers.length === 0 && <p className="mt-3 text-xs text-slate-500">Aucune activité cette semaine.</p>}
         </>
       )}
+
+      {report && !isHead && (
+        <div className="mt-4 space-y-4">
+          {(report.departmentReports ?? []).map((dep) => (
+            <article key={dep.department} className="rounded-lg border border-slate-200 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold text-night">{dep.department}</h3>
+                {dep.forwarded ? (
+                  <Pill className="bg-[#DCFCE7] text-[#166534]">{`Transmis par ${dep.forwardedBy} le ${dep.forwardedAt}`}</Pill>
+                ) : (
+                  <Pill className="bg-[#FEF3C7] text-[#92400E]">En attente du chef de département</Pill>
+                )}
+              </div>
+              {dep.note ? <p className="mt-1.5 text-[11px] italic text-slate-600">{`« ${dep.note} »`}</p> : null}
+              {dep.forwarded && (
+                <>
+                  <WeeklyKpis totals={dep.totals} weights={report.weights} />
+                  <ul className="mt-3 space-y-2">
+                    {dep.teachers.map((row) => (
+                      <TeacherReportRow key={row.teacherMatricule ?? row.teacherName} row={row} />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
-/* A2 : synthèse hebdomadaire personnelle (lecture seule). */
+/* A2 : synthèse hebdomadaire personnelle et envoi au chef de département. */
 export function TeacherWeeklySummaryCard({ user }) {
-  const { loadWeeklyReport, localTeacherLoad } = useAppData();
+  const { loadWeeklyReport, submitTeacherWeeklyReport, localTeacherLoad } = useAppData();
   const [report, setReport] = useState(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  useEffect(() => {
-    let active = true;
-    loadWeeklyReport(null, user).then((result) => {
-      if (active && result.ok) setReport(result.data);
-    });
-    return () => {
-      active = false;
-    };
+  const load = useCallback(async () => {
+    const result = await loadWeeklyReport(null, user);
+    if (result.ok) setReport(result.data);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.matricule]);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   const row = report?.teachers?.find((item) => item.teacherName === user?.name || item.teacherMatricule === user?.matricule);
+
+  async function handleSubmit() {
+    setBusy(true);
+    const result = await submitTeacherWeeklyReport({ week: report?.week, note }, user);
+    setBusy(false);
+    if (result.ok) {
+      setNote("");
+      setFeedback({ tone: "success", text: "Rapport envoyé au chef de département — notification envoyée." });
+    } else {
+      setFeedback({ tone: "error", text: result.error });
+    }
+    load();
+  }
 
   return (
     <section aria-labelledby="teacher-weekly-title" className={`mt-6 ${cardClasses}`}>
-      <SectionTitle id="teacher-weekly-title" icon={CalendarCheck} aside={<Pill className="bg-slate-100 text-slate-600">Lecture seule</Pill>}>
+      <SectionTitle
+        id="teacher-weekly-title"
+        icon={CalendarCheck}
+        aside={
+          report?.submitted ? (
+            <Pill className="bg-[#DCFCE7] text-[#166534]">{`Envoyé le ${report.submittedAt}`}</Pill>
+          ) : (
+            <Pill className="bg-slate-100 text-slate-600">Non envoyé</Pill>
+          )
+        }
+      >
         Ma semaine d'enseignement
       </SectionTitle>
       <p className="mt-1 text-xs text-slate-500">{report?.label ?? weekLabel(localIsoDate())}</p>
@@ -442,6 +576,26 @@ export function TeacherWeeklySummaryCard({ user }) {
               ))}
             </ul>
           )}
+          <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            {(report?.departments?.length ?? 0) > 1 && (
+              <p className="mb-1 text-[11px] text-slate-600">{`Envoi à chaque chef de département : ${report.departments.join(", ")}`}</p>
+            )}
+            <label htmlFor="teacher-weekly-note" className={labelClasses}>
+              Commentaire pour le chef de département (facultatif)
+            </label>
+            <textarea
+              id="teacher-weekly-note"
+              rows={2}
+              maxLength={1000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              className={inputClasses}
+            />
+            <button type="button" disabled={busy} onClick={handleSubmit} className={`${primaryButtonClasses} mt-2`}>
+              <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+              {report?.submitted ? "Renvoyer mon rapport" : "Envoyer mon rapport au chef de département"}
+            </button>
+          </div>
         </>
       ) : (
         <p className="mt-3 text-xs text-slate-500">Aucune séance cette semaine.</p>
@@ -1359,7 +1513,7 @@ export function SupervisionAnalytics({ user }) {
   return (
     <div className="mt-6 space-y-6">
       <StatsOverview user={user} />
-      <WeeklyReportsView user={user} readOnly />
+      <WeeklyReportsView user={user} />
       <ExportsPanel user={user} />
     </div>
   );

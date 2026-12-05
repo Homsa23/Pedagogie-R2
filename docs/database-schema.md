@@ -357,9 +357,17 @@ erDiagram
   n'est ouvert 15 min après le début de la séance (`auto`, `presumee`). L'enseignant
   régularise, N1 confirme ou lève (`levee` → `makeUpStatus: sans_objet`). Un rattrapage
   validé solde la plus ancienne séance `a_rattraper` correspondante.
-- **`weeklyReports`** : snapshot `wr-<semaine>` créé par `POST /api/reports/weekly/send`
-  (N1) ou automatiquement le jeudi ≥ 17:30 (jamais deux fois la même semaine) ; notification
-  N1 « Rapport hebdomadaire disponible » et audit `WEEKLY_REPORT_SENT`.
+- **`weeklyReports`** : circuit hiérarchique enseignant (A2) → chef de département (N1) → doyen (N2).
+  - `kind: "teacher_submission"`, id `wr-t-<matricule>-<département>-<semaine>` : rapport d'un
+    enseignant pour un département (`POST /api/reports/weekly/submit`, A2 seul ; un enseignant
+    partagé en envoie un par département). Statut `submitted_to_n1` puis `forwarded_to_n2` ;
+    notification au N1 du département et audit `WEEKLY_REPORT_SUBMIT`.
+  - `kind: "dean_forward"`, id `wr-dean-<département>-<semaine>` : rapport consolidé des
+    enseignants ayant envoyé le leur, transmis par le N1 (`POST /api/reports/weekly/forward`,
+    409 si aucun rapport reçu) ; notification au doyen (jamais au N1 lui-même) et audit
+    `WEEKLY_REPORT_FORWARD_DEAN`.
+  - Le N1 ne peut plus générer ni s'envoyer de rapport (`/send` → 403). Le jeudi ≥ 17:30, le
+    planificateur envoie seulement un rappel unique aux enseignants qui n'ont pas envoyé le leur.
 - **`examSessions`** (EMD) : refus 409 en cas de conflit de salle, de surveillant ou de
   section (même promo, groupe identique ou « Tous les groupes ») sur le même créneau, et
   pour une salle en maintenance (R13). Une fois publié, toute modification exige un motif

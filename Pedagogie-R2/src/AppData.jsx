@@ -2720,6 +2720,26 @@ export function AppDataProvider({ children }) {
     }
   }
 
+  /* Rapports hebdomadaires hors ligne : même circuit que le serveur
+     (enseignant A2 → chef de département N1 → doyen N2). */
+  const OFFLINE_DEPARTMENT = "Département Informatique";
+
+  function localTotals(rows) {
+    const sum = (key, sub) => Math.round(rows.reduce((total, row) => total + (row[key]?.[sub] ?? 0), 0) * 10) / 10;
+    return {
+      teachers: rows.length,
+      CM: sum("taught", "CM"),
+      TD: sum("taught", "TD"),
+      TP: sum("taught", "TP"),
+      sessions: sum("taught", "sessions"),
+      rawHours: sum("taught", "rawHours"),
+      weightedHours: sum("taught", "weightedHours"),
+      absences: sum("absences", "count"),
+      absenceHours: sum("absences", "hours"),
+      toMakeUp: rows.reduce((total, row) => total + (row.toMakeUp?.length ?? 0), 0),
+    };
+  }
+
   function localWeeklyReport(week, user) {
     const report = weeklyTeacherReport({
       week,
@@ -2728,19 +2748,71 @@ export function AppDataProvider({ children }) {
       teacherAbsences,
       makeups: makeupRequests.map((item) => ({ ...item, status: item.status })),
     });
-    const sent = localWeeklyReports.find((item) => item.week === report.week);
+    const start = report.week;
+    const submissions = localWeeklyReports.filter((item) => item.kind === "teacher_submission" && item.week === start);
+    const forward = localWeeklyReports.find((item) => item.kind === "dean_forward" && item.week === start) ?? null;
     const current = weekStart(new Date());
-    const weeks = [...new Set([current, report.week, ...localWeeklyReports.map((item) => item.week)])]
+    const weeks = [...new Set([current, start, ...localWeeklyReports.map((item) => item.week)])]
       .sort((a, b) => b.localeCompare(a))
-      .map((item) => ({ week: item, label: weekLabel(item), sent: localWeeklyReports.some((r) => r.week === item) }));
-    return {
-      ...report,
-      teachers: user?.role === "A2" ? report.teachers.filter((row) => row.teacherName === user.name) : report.teachers,
-      sent: Boolean(sent),
-      sentAt: sent?.sentAt ?? null,
-      weeks,
-      offline: true,
-    };
+      .map((item) => ({
+        week: item,
+        label: weekLabel(item),
+        forwarded: localWeeklyReports.some((r) => r.kind === "dean_forward" && r.week === item),
+        received: localWeeklyReports.filter((r) => r.kind === "teacher_submission" && r.week === item).length,
+        submitted: localWeeklyReports.some((r) => r.kind === "teacher_submission" && r.week === item && r.teacherName === user?.name),
+      }));
+    const info = (item) => ({ status: item.status, submittedAt: item.submittedAt, note: item.note });
+
+    if (user?.role === "A2") {
+      const own = submissions.filter((item) => item.teacherName === user.name);
+      return {
+        ...report,
+        teachers: report.teachers.filter((row) => row.teacherName === user.name),
+        submitted: own.length > 0,
+        submittedAt: own[0]?.submittedAt ?? null,
+        submissions: own.map((item) => ({ department: item.department, ...info(item) })),
+        departments: [OFFLINE_DEPARTMENT],
+        weeks,
+        offline: true,
+      };
+    }
+    if (user?.role === "N1") {
+      const rows = report.teachers.map((row) => {
+        const submission = submissions.find((item) => item.teacherName === row.teacherName);
+        return submission ? { ...submission.row, submission: info(submission) } : { ...row, submission: null };
+      });
+      return {
+        ...report,
+        department: user.department ?? OFFLINE_DEPARTMENT,
+        teachers: rows,
+        totals: localTotals(rows),
+        received: submissions.length,
+        pending: rows.filter((row) => !row.submission).length,
+        forwardedToDean: Boolean(forward),
+        forwardedAt: forward?.forwardedAt ?? null,
+        forwardedBy: forward?.forwardedBy ?? null,
+        forwardNote: forward?.note ?? "",
+        weeks,
+        offline: true,
+      };
+    }
+    // N2 / N3 : rapports transmis par les chefs de département uniquement.
+    const departmentReports = [OFFLINE_DEPARTMENT, "Département Mathématiques"].map((department) => {
+      const item = forward && department === OFFLINE_DEPARTMENT ? forward : null;
+      return {
+        department,
+        head: department === OFFLINE_DEPARTMENT ? "Pr. Karim Mansouri" : "Pr. Leila Hamdi",
+        forwarded: Boolean(item),
+        forwardedAt: item?.forwardedAt ?? null,
+        forwardedBy: item?.forwardedBy ?? null,
+        note: item?.note ?? "",
+        teachers: item?.teachers ?? [],
+        totals: item?.totals ?? localTotals([]),
+        submissions: item?.submissions ?? [],
+      };
+    });
+    const teachers = departmentReports.flatMap((dep) => dep.teachers.map((row) => ({ ...row, department: dep.department })));
+    return { ...report, teachers, totals: localTotals(teachers), departmentReports, forwardedToDean: Boolean(forward), weeks, offline: true };
   }
 
   async function loadWeeklyReport(week, user) {
@@ -2749,23 +2821,77 @@ export function AppDataProvider({ children }) {
     return result;
   }
 
-  async function sendWeeklyReport(week) {
-    const result = await online(() => api.reports.send(week));
+  /** A2 → N1 : l'enseignant envoie son rapport de la semaine au chef de département. */
+  async function submitTeacherWeeklyReport({ week, department, note }, user) {
+    const result = await online(() => api.reports.submit({ week, department, note }));
     if (!result.offline) return result;
     const start = weekStart(week ?? new Date());
-    const report = localWeeklyReport(start, { role: "N1" });
+    const report = localWeeklyReport(start, user);
+    const row = report.teachers[0];
+    if (!row) return { ok: false, error: "Aucune séance ni absence cette semaine : rien à envoyer." };
+    const record = {
+      kind: "teacher_submission",
+      week: start,
+      label: report.label,
+      department: OFFLINE_DEPARTMENT,
+      teacherMatricule: user?.matricule ?? row.teacherMatricule,
+      teacherName: user?.name ?? row.teacherName,
+      row,
+      note: (note ?? "").trim(),
+      status: "submitted_to_n1",
+      submittedAt: nowTimestamp(),
+    };
     setLocalWeeklyReports((current) => [
-      { week: start, label: report.label, sentAt: nowTimestamp() },
-      ...current.filter((item) => item.week !== start),
+      record,
+      ...current.filter((item) => !(item.kind === "teacher_submission" && item.week === start && item.teacherName === record.teacherName)),
     ]);
     pushNotification({
       targetRoles: ["N1"],
       targetTab: "pilotage",
       targetId: start,
-      title: "Rapport hebdomadaire disponible",
-      message: `${report.label} : ${report.totals.sessions} séances (${report.totals.CM} CM · ${report.totals.TD} TD · ${report.totals.TP} TP, ${report.totals.rawHours} h), ${report.totals.absences} absence(s) enseignant, ${report.totals.toMakeUp} séance(s) à rattraper.`,
+      title: "Rapport hebdomadaire reçu",
+      message: `${record.teacherName} a envoyé son rapport (${report.label}) : ${row.taught.sessions} séance(s) (${row.taught.CM} CM · ${row.taught.TD} TD · ${row.taught.TP} TP), ${row.absences.count} absence(s), ${row.toMakeUp.length} séance(s) à rattraper.`,
     });
-    return { ok: true, data: { week: start, offline: true } };
+    return { ok: true, data: { week: start, submissions: [record], offline: true } };
+  }
+
+  /** N1 → N2 : le chef transmet au doyen les rapports reçus de ses enseignants. */
+  async function forwardWeeklyReportToDean({ week, note }, user) {
+    const result = await online(() => api.reports.forward({ week, note }));
+    if (!result.offline) return result;
+    const start = weekStart(week ?? new Date());
+    const received = localWeeklyReports.filter((item) => item.kind === "teacher_submission" && item.week === start);
+    if (received.length === 0) {
+      return { ok: false, error: "Aucun rapport d'enseignant reçu pour cette semaine : rien à transmettre au doyen." };
+    }
+    const teachers = received.map((item) => item.row);
+    const record = {
+      kind: "dean_forward",
+      week: start,
+      label: weekLabel(start),
+      department: user?.department ?? OFFLINE_DEPARTMENT,
+      teachers,
+      totals: localTotals(teachers),
+      submissions: received.map((item) => ({ teacherName: item.teacherName, submittedAt: item.submittedAt, note: item.note })),
+      forwardedBy: user?.name ?? "Chef de département",
+      forwardedAt: nowTimestamp(),
+      note: (note ?? "").trim(),
+      status: "forwarded_to_n2",
+    };
+    setLocalWeeklyReports((current) => [
+      record,
+      ...current
+        .filter((item) => !(item.kind === "dean_forward" && item.week === start))
+        .map((item) => (item.kind === "teacher_submission" && item.week === start ? { ...item, status: "forwarded_to_n2" } : item)),
+    ]);
+    pushNotification({
+      targetRoles: ["N2"],
+      targetTab: "pilotage",
+      targetId: start,
+      title: `Rapport hebdomadaire transmis — ${record.department}`,
+      message: `${record.forwardedBy} a transmis le rapport ${record.label} : ${record.totals.teachers} enseignant(s), ${record.totals.sessions} séance(s), ${record.totals.absences} absence(s), ${record.totals.toMakeUp} à rattraper.`,
+    });
+    return { ok: true, data: { ...record, offline: true } };
   }
 
   function localStats(user) {
@@ -3188,7 +3314,8 @@ export function AppDataProvider({ children }) {
     teacherAbsences,
     exams,
     loadWeeklyReport,
-    sendWeeklyReport,
+    submitTeacherWeeklyReport,
+    forwardWeeklyReportToDean,
     loadStats,
     localTeacherLoad,
     refreshTeacherAbsences,

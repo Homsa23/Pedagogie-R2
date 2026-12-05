@@ -258,6 +258,23 @@ export const PATTERNS = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
 
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+  ["Reçu le {}", "Received on {0}", "استُلم في {0}"],
+  ["Transmis au Doyen le {}", "Forwarded to the Dean on {0}", "أُرسل إلى العميد في {0}"],
+  ["Transmis au Doyen le {} par {}", "Forwarded to the Dean on {0} by {1}", "أُرسل إلى العميد في {0} من طرف {1}"],
+  ["Transmis par {} le {}", "Forwarded by {0} on {1}", "أرسله {0} في {1}"],
+  ["{} reçu(s) · {} en attente", "{0} received · {1} pending", "{0} مستلم · {1} في الانتظار"],
+  ["{} reçu(s)", "{0} received", "{0} مستلم"],
+  ["{} rapport(s) d'enseignant reçu(s) seront transmis au Doyen.", "{0} teacher report(s) received will be forwarded to the Dean.", "سيتم إرسال {0} تقرير(تقارير) أستاذ مستلم إلى العميد."],
+  ["Envoi à chaque chef de département : {}", "Sent to each head of department: {0}", "يُرسل إلى كل رئيس قسم: {0}"],
+  ["{} a envoyé son rapport ({}) : {} séance(s) ({} CM · {} TD · {} TP), {} absence(s), {} séance(s) à rattraper.", "{0} sent their report ({1}): {2} session(s) ({3} CM · {4} TD · {5} TP), {6} absence(s), {7} session(s) to make up.", "أرسل {0} تقريره ({1}): {2} حصة ({3} محاضرة · {4} أ.م · {5} أ.ت)، {6} غياب، {7} حصة للتعويض."],
+  ["Rapport hebdomadaire transmis — {}", "Weekly report forwarded — {0}", "تقرير أسبوعي مُرسل — {0}"],
+  ["{} a transmis le rapport {} : {} enseignant(s), {} séance(s) ({} CM · {} TD · {} TP), {} absence(s), {} à rattraper.", "{0} forwarded the report {1}: {2} teacher(s), {3} session(s) ({4} CM · {5} TD · {6} TP), {7} absence(s), {8} to make up.", "أرسل {0} التقرير {1}: {2} أستاذ، {3} حصة ({4} محاضرة · {5} أ.م · {6} أ.ت)، {7} غياب، {8} للتعويض."],
+  ["{} a transmis le rapport {} : {} enseignant(s), {} séance(s), {} absence(s), {} à rattraper.", "{0} forwarded the report {1}: {2} teacher(s), {3} session(s), {4} absence(s), {5} to make up.", "أرسل {0} التقرير {1}: {2} أستاذ، {3} حصة، {4} غياب، {5} للتعويض."],
+  ["Pensez à envoyer votre rapport de la semaine ({}) au chef de département.", "Remember to send your weekly report ({0}) to the head of department.", "تذكّر إرسال تقريرك الأسبوعي ({0}) إلى رئيس القسم."],
+  ["Aucune séance ni absence cette semaine dans le {}.", "No sessions or absences this week in the {0}.", "لا حصص ولا غيابات هذا الأسبوع في {0}."],
+  ["« {} »", "“{0}”", "«{0}»"],
 ];
 
 export const PHRASES = [
@@ -1425,4 +1442,26 @@ export const PHRASES = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
   ["· Année 2025-2026 · Semestre", "· Year 2025-2026 · Semester", "· السنة 2025-2026 · السداسي"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["En attente de l'enseignant", "Awaiting the teacher", "في انتظار الأستاذ"],
+  ["En attente du chef de département", "Awaiting the head of department", "في انتظار رئيس القسم"],
+  ["Chaque enseignant envoie son rapport de la semaine (séances CM, TD, TP, heures, absences et séances à rattraper). Consultez les rapports reçus puis transmettez-les au Doyen.", "Each teacher sends their weekly report (lecture, tutorial and lab sessions, hours, absences and sessions to make up). Review the reports received, then forward them to the Dean.", "يرسل كل أستاذ تقريره الأسبوعي (حصص المحاضرات والأعمال الموجهة والتطبيقية، الساعات، الغيابات والحصص الواجب تعويضها). راجع التقارير المستلمة ثم أرسلها إلى العميد."],
+  ["Rapports hebdomadaires transmis par les chefs de département (activité et absences des enseignants), en lecture seule.", "Weekly reports forwarded by the heads of department (teacher activity and absences), read-only.", "التقارير الأسبوعية المرسلة من رؤساء الأقسام (نشاط الأساتذة وغياباتهم)، للاطلاع فقط."],
+  ["Envoyer au Doyen (N2)", "Send to the Dean (N2)", "إرسال إلى العميد (N2)"],
+  ["Renvoyer au Doyen (N2)", "Resend to the Dean (N2)", "إعادة الإرسال إلى العميد (N2)"],
+  ["Aucun rapport d'enseignant reçu pour cette semaine : la transmission au Doyen sera possible dès le premier envoi.", "No teacher report received for this week yet: forwarding to the Dean becomes available after the first one arrives.", "لم يصل أي تقرير من الأساتذة لهذا الأسبوع: يصبح الإرسال إلى العميد ممكنًا بعد وصول أول تقرير."],
+  ["Commentaire pour le Doyen (facultatif)", "Comment for the Dean (optional)", "تعليق للعميد (اختياري)"],
+  ["Rapport transmis au Doyen (N2) — notification envoyée.", "Report forwarded to the Dean (N2) — notification sent.", "تم إرسال التقرير إلى العميد (N2) — أُرسل الإشعار."],
+  ["Commentaire pour le chef de département (facultatif)", "Comment for the head of department (optional)", "تعليق لرئيس القسم (اختياري)"],
+  ["Renvoyer mon rapport", "Resend my report", "إعادة إرسال تقريري"],
+  ["Envoyer mon rapport au chef de département", "Send my report to the head of department", "إرسال تقريري إلى رئيس القسم"],
+  ["Rapport envoyé au chef de département — notification envoyée.", "Report sent to the head of department — notification sent.", "تم إرسال التقرير إلى رئيس القسم — أُرسل الإشعار."],
+  ["Rapport hebdomadaire reçu", "Weekly report received", "تقرير أسبوعي مستلم"],
+  ["Rapport hebdomadaire à envoyer", "Weekly report to send", "تقرير أسبوعي يجب إرساله"],
+  ["Aucune séance ni absence cette semaine : rien à envoyer.", "No sessions or absences this week: nothing to send.", "لا حصص ولا غيابات هذا الأسبوع: لا شيء لإرساله."],
+  ["Aucun rapport d'enseignant reçu pour cette semaine : rien à transmettre au doyen.", "No teacher report received for this week: nothing to forward to the Dean.", "لم يصل أي تقرير من الأساتذة لهذا الأسبوع: لا شيء لإرساله إلى العميد."],
+  ["Vous n'intervenez pas dans ce département.", "You do not teach in this department.", "أنت لا تدرّس في هذا القسم."],
+  ["Accès refusé : ce rapport relève d'un autre département.", "Access denied: this report belongs to another department.", "رفض الوصول: هذا التقرير تابع لقسم آخر."],
+  ["Envoi supprimé : l'enseignant envoie son rapport au chef de département, qui le transmet au doyen.", "Sending removed: the teacher sends their report to the head of department, who forwards it to the Dean.", "تم إلغاء هذا الإرسال: يرسل الأستاذ تقريره إلى رئيس القسم الذي يحيله إلى العميد."],
 ];

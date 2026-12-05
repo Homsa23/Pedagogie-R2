@@ -16,9 +16,21 @@ import {
   weightsFrom,
 } from "../analytics.js";
 import { getDepartmentSettings } from "../settings.js";
+import {
+  DEAN_KIND,
+  TEACHER_KIND,
+  forwardDepartmentReport,
+  forwardFor,
+  forwardsFor,
+  submissionsFor,
+  submitTeacherReport,
+  teacherDepartments,
+  teacherWeekRow,
+  totalsOf,
+} from "../weeklyFlow.js";
 
 /**
- * Rapport hebdomadaire d'activité et d'absences des enseignants (→ N1) et
+ * Rapport hebdomadaire d'activité et d'absences des enseignants (A2 → N1 → N2) et
  * statistiques de département / faculté.
  */
 const router = express.Router();
@@ -92,88 +104,231 @@ function restrictRows(report, user) {
   };
 }
 
-function storedWeeks() {
-  return list("weeklyReports")
-    .map((item) => ({ week: item.week, label: item.label, sentAt: item.sentAt, generatedBy: item.generatedBy }))
-    .sort((a, b) => b.week.localeCompare(a.week));
+/** Semaines proposées : semaine courante + semaines ayant reçu des rapports (selon le profil). */
+function weekOptions(user, week) {
+  const relevant = list("weeklyReports").filter((item) => {
+    if (!item.kind) return false;
+    if (user.role === "A2") return item.kind === TEACHER_KIND && item.teacherMatricule === user.matricule;
+    if (user.role === "N1") return sameDepartment(item.department, user.department);
+    return item.kind === DEAN_KIND;
+  });
+  const current = weekStart(new Date());
+  const weeks = [...new Set([current, week, ...relevant.map((item) => item.week)])].sort((a, b) => b.localeCompare(a));
+  return weeks.map((value) => {
+    const forwarded = user.role === "N1" ? Boolean(forwardFor(value, user.department)) : forwardsFor(value).length > 0;
+    const received = user.role === "N1" ? submissionsFor({ week: value, department: user.department }).length : 0;
+    const submitted = user.role === "A2" ? submissionsFor({ week: value, teacherMatricule: user.matricule }).length > 0 : false;
+    return { week: value, label: weekLabel(value), forwarded, received, submitted };
+  });
 }
 
-router.get("/reports/weekly", requireAuth, requireRole("N1", "N2", "N3", "A2"), (req, res) => {
-  const week = weekStart(req.query.week ? String(req.query.week) : new Date());
-  const live = restrictRows(computeWeeklyReport(week, req.user), req.user);
-  const snapshot = find("weeklyReports", (item) => item.week === week);
+/** Semaine par défaut : N1 → dernière semaine reçue non transmise ; N2/N3 → dernière transmise. */
+function defaultWeek(user) {
   const current = weekStart(new Date());
-  const weeks = [
-    ...new Map(
-      [
-        { week: current, label: weekLabel(current) },
-        ...storedWeeks(),
-        { week, label: weekLabel(week) },
-      ].map((item) => [item.week, { ...item, label: weekLabel(item.week), sent: Boolean(find("weeklyReports", (r) => r.week === item.week)) }]),
-    ).values(),
-  ].sort((a, b) => b.week.localeCompare(a.week));
-  res.json({
-    ...live,
-    sent: Boolean(snapshot),
-    sentAt: snapshot?.sentAt ?? null,
-    generatedBy: snapshot?.generatedBy ?? null,
+  const records = list("weeklyReports").filter((item) => item.kind);
+  if (user.role === "N1") {
+    const pending = records
+      .filter((item) => item.kind === TEACHER_KIND && sameDepartment(item.department, user.department) && !forwardFor(item.week, user.department))
+      .map((item) => item.week)
+      .sort((a, b) => b.localeCompare(a))[0];
+    return pending ?? current;
+  }
+  if (user.role === "N2" || user.role === "N3") {
+    return records.filter((item) => item.kind === DEAN_KIND).map((item) => item.week).sort((a, b) => b.localeCompare(a))[0] ?? current;
+  }
+  return current;
+}
+
+const headOf = (department) => find("users", (item) => item.role === "N1" && sameDepartment(item.department, department));
+const submissionInfo = (item) => ({ status: item.status, submittedAt: item.submittedAt, note: item.note });
+
+router.get("/reports/weekly", requireAuth, requireRole("N1", "N2", "N3", "A2"), (req, res) => {
+  const week = req.query.week ? weekStart(String(req.query.week)) : defaultWeek(req.user);
+  const weeks = weekOptions(req.user, week);
+
+  // A2 : sa propre semaine + ses envois au(x) chef(s) de département.
+  if (req.user.role === "A2") {
+    const live = restrictRows(computeWeeklyReport(week, req.user), req.user);
+    const submissions = submissionsFor({ week, teacherMatricule: req.user.matricule }).map((item) => ({
+      department: item.department,
+      ...submissionInfo(item),
+    }));
+    const departments = teacherDepartments(req.user).filter((dep) => teacherWeekRow(week, req.user, dep).row);
+    return res.json({
+      ...live,
+      submitted: submissions.length > 0,
+      submittedAt: submissions.map((item) => item.submittedAt).sort().at(-1) ?? null,
+      submissions,
+      departments,
+      weeks,
+    });
+  }
+
+  // N1 : enseignants de SON département ; reçu / en attente ; transmis au doyen ou non.
+  if (req.user.role === "N1") {
+    const live = computeWeeklyReport(week, req.user);
+    const received = submissionsFor({ week, department: req.user.department });
+    const byTeacher = new Map(received.map((item) => [item.teacherMatricule, item]));
+    const rows = live.teachers.map((row) => {
+      const submission = byTeacher.get(row.teacherMatricule);
+      // Rapport reçu : on affiche ce que l'enseignant a envoyé.
+      return submission ? { ...submission.row, submission: submissionInfo(submission) } : { ...row, submission: null };
+    });
+    // Rapports reçus d'enseignants absents du calcul en direct (EDT modifié depuis).
+    received
+      .filter((item) => !rows.some((row) => row.teacherMatricule === item.teacherMatricule))
+      .forEach((item) => rows.push({ ...item.row, submission: submissionInfo(item) }));
+    rows.sort((a, b) => a.teacherName.localeCompare(b.teacherName, "fr"));
+    const forward = forwardFor(week, req.user.department);
+    return res.json({
+      ...live,
+      department: req.user.department,
+      teachers: rows,
+      totals: totalsOf(rows),
+      received: received.length,
+      pending: rows.filter((row) => !row.submission).length,
+      forwardedToDean: Boolean(forward),
+      forwardedAt: forward?.forwardedAt ?? null,
+      forwardedBy: forward?.forwardedBy ?? null,
+      forwardNote: forward?.note ?? "",
+      weeks,
+    });
+  }
+
+  // N2 / N3 : uniquement les rapports transmis par les chefs de département (lecture seule).
+  const forwards = forwardsFor(week);
+  const departmentReports = list("departments").map((dep) => {
+    const forward = forwards.find((item) => sameDepartment(item.department, dep.name));
+    return {
+      department: dep.name,
+      head: headOf(dep.name)?.name ?? dep.head ?? null,
+      forwarded: Boolean(forward),
+      forwardedAt: forward?.forwardedAt ?? null,
+      forwardedBy: forward?.forwardedBy ?? null,
+      note: forward?.note ?? "",
+      teachers: forward?.teachers ?? [],
+      totals: forward?.totals ?? totalsOf([]),
+      submissions: forward?.submissions ?? [],
+    };
+  });
+  const teachers = departmentReports.flatMap((dep) => dep.teachers.map((row) => ({ ...row, department: dep.department })));
+  return res.json({
+    week,
+    weekEnd: forwards[0]?.weekEnd ?? null,
+    label: weekLabel(week),
+    weights: forwards[0]?.weights ?? weightsFrom(list("meta")),
+    teachers,
+    totals: totalsOf(teachers),
+    departmentReports,
+    forwardedToDean: forwards.length > 0,
     weeks,
   });
 });
 
-/**
- * Génère et enregistre le rapport d'une semaine, puis notifie N1.
- * `auto` : planificateur (aucun doublon pour une même semaine).
- */
-export function sendWeeklyReport({ week, req = null, auto = false }) {
-  const start = weekStart(week);
-  const existing = find("weeklyReports", (item) => item.week === start);
-  if (auto && existing) return { report: existing, created: false, skipped: true };
-  const n1 = find("users", (item) => item.role === "N1");
-  const report = computeWeeklyReport(start, req?.user ?? n1 ?? { role: "N1" });
-  const record = {
-    week: start,
-    weekEnd: report.weekEnd,
-    label: report.label,
-    department: (req?.user ?? n1)?.department ?? null,
-    teachers: report.teachers,
-    totals: report.totals,
-    weights: report.weights,
-    generatedBy: auto ? "auto" : req?.user?.name ?? "N1",
-    sentAt: frTimestamp(),
-    sentAtIso: new Date().toISOString(),
-  };
-  const saved = existing ? update("weeklyReports", existing.id, record) : insert("weeklyReports", { id: `wr-${start}`, ...record });
+/** A2 → N1 : l'enseignant envoie son rapport de la semaine au(x) chef(s) de département. */
+router.post("/reports/weekly/submit", requireAuth, requireRole("A2"), (req, res) => {
+  const week = weekStart(req.body?.week ? String(req.body.week) : new Date());
+  const all = teacherDepartments(req.user);
+  let targets;
+  if (req.body?.department) {
+    const wanted = all.find((dep) => sameDepartment(dep, String(req.body.department)));
+    if (!wanted) return res.status(403).json({ error: "Vous n'intervenez pas dans ce département." });
+    targets = [wanted];
+  } else {
+    targets = all.filter((dep) => teacherWeekRow(week, req.user, dep).row);
+  }
+  if (targets.length === 0) {
+    return res.status(409).json({ error: "Aucune séance ni absence cette semaine : rien à envoyer." });
+  }
+  const results = [];
+  for (const department of targets) {
+    const result = submitTeacherReport({ week, teacher: req.user, department, note: req.body?.note });
+    if (result.error) return res.status(409).json({ error: result.error });
+    results.push(result);
+    const { record } = result;
+    createNotification({
+      targetRoles: ["N1"],
+      targetDepartment: department,
+      targetTab: "pilotage",
+      targetId: week,
+      title: "Rapport hebdomadaire reçu",
+      message: `${req.user.name} a envoyé son rapport (${record.label}) : ${record.taught.sessions} séance(s) (${record.taught.CM} CM · ${record.taught.TD} TD · ${record.taught.TP} TP), ${record.absences.count} absence(s), ${record.toMakeUp.length} séance(s) à rattraper.`,
+    });
+    recordAudit({
+      req,
+      action: "WEEKLY_REPORT_SUBMIT",
+      target: record.id,
+      detail: `${record.label} — ${department}${result.created ? "" : " (renvoi)"}.`,
+      meta: { week, department, totals: { CM: record.taught.CM, TD: record.taught.TD, TP: record.taught.TP, absences: record.absences.count } },
+    });
+  }
+  const created = results.some((item) => item.created);
+  res.status(created ? 201 : 200).json({ week, submissions: results.map((item) => item.record) });
+});
+
+/** N1 → N2 : le chef de département transmet au doyen les rapports reçus de ses enseignants. */
+router.post("/reports/weekly/forward", requireAuth, requireRole("N1"), (req, res) => {
+  const week = weekStart(req.body?.week ? String(req.body.week) : new Date());
+  if (req.body?.department && !sameDepartment(String(req.body.department), req.user.department)) {
+    return res.status(403).json({ error: "Accès refusé : ce rapport relève d'un autre département." });
+  }
+  const result = forwardDepartmentReport({ week, department: req.user.department, user: req.user, note: req.body?.note });
+  if (result.error) return res.status(409).json({ error: result.error });
+  const { record } = result;
   createNotification({
-    targetRoles: ["N1"],
+    targetRoles: ["N2"],
     targetTab: "pilotage",
-    targetId: start,
-    title: "Rapport hebdomadaire disponible",
-    message: `${report.label} : ${report.totals.sessions} séances (${report.totals.CM} CM · ${report.totals.TD} TD · ${report.totals.TP} TP, ${report.totals.rawHours} h), ${report.totals.absences} absence(s) enseignant, ${report.totals.toMakeUp} séance(s) à rattraper.`,
+    targetId: week,
+    title: `Rapport hebdomadaire transmis — ${req.user.department}`,
+    message: `${req.user.name} a transmis le rapport ${record.label} : ${record.totals.teachers} enseignant(s), ${record.totals.sessions} séance(s) (${record.totals.CM} CM · ${record.totals.TD} TD · ${record.totals.TP} TP), ${record.totals.absences} absence(s), ${record.totals.toMakeUp} à rattraper.`,
   });
   recordAudit({
     req,
-    action: "WEEKLY_REPORT_SENT",
-    target: saved.id,
-    detail: `${report.label} — ${report.teachers.length} enseignant(s)${auto ? " (envoi automatique)" : ""}${existing ? " (régénéré)" : ""}.`,
-    meta: { week: start, auto, totals: report.totals },
+    action: "WEEKLY_REPORT_FORWARD_DEAN",
+    target: record.id,
+    detail: `${record.label} — ${record.totals.teachers} rapport(s) d'enseignant transmis au doyen${result.created ? "" : " (renvoi)"}.`,
+    meta: { week, department: req.user.department, totals: record.totals },
   });
-  return { report: saved, created: !existing, skipped: false };
-}
-
-router.post("/reports/weekly/send", requireAuth, requireRole("N1"), (req, res) => {
-  const week = req.body?.week ? String(req.body.week) : new Date();
-  const result = sendWeeklyReport({ week, req });
-  res.status(result.created ? 201 : 200).json(result.report);
+  res.status(result.created ? 201 : 200).json(record);
 });
 
-/** Fin de semaine (jeudi ≥ 17:30, vendredi ou samedi) : envoi automatique unique. */
-export function maybeSendScheduledReport(now = new Date()) {
+/** Ancien envoi du rapport par le chef de département à lui-même : supprimé. */
+router.post("/reports/weekly/send", requireAuth, (req, res) => {
+  res.status(403).json({
+    error: "Envoi supprimé : l'enseignant envoie son rapport au chef de département, qui le transmet au doyen.",
+  });
+});
+
+/**
+ * Fin de semaine (jeudi ≥ 17:30, vendredi ou samedi) : rappel unique aux
+ * enseignants qui n'ont pas encore envoyé leur rapport (aucun rapport n'est
+ * généré à leur place).
+ */
+export function remindWeeklyReports(now = new Date()) {
   const day = now.getDay(); // 4 = jeudi
   const minutes = now.getHours() * 60 + now.getMinutes();
   const endOfWeek = (day === 4 && minutes >= 17 * 60 + 30) || day === 5 || day === 6;
   if (!endOfWeek) return null;
-  return sendWeeklyReport({ week: now, auto: true });
+  const week = weekStart(now);
+  const key = `weeklyReminder:${week}`;
+  if (find("meta", (item) => item.key === key)) return { week, skipped: true, reminded: 0 };
+  const teachers = filter("users", (item) => item.role === "A2").filter(
+    (teacher) =>
+      submissionsFor({ week, teacherMatricule: teacher.matricule }).length === 0 &&
+      teacherDepartments(teacher).some((dep) => teacherWeekRow(week, teacher, dep).row),
+  );
+  teachers.forEach((teacher) =>
+    createNotification({
+      targetRoles: ["A2"],
+      targetTeacher: teacher.matricule,
+      targetTab: "home",
+      targetId: week,
+      title: "Rapport hebdomadaire à envoyer",
+      message: `Pensez à envoyer votre rapport de la semaine (${weekLabel(week)}) au chef de département.`,
+    }),
+  );
+  insert("meta", { key, value: new Date().toISOString() });
+  return { week, skipped: false, reminded: teachers.length };
 }
 
 /* -------------------------------------------------------------------------- */

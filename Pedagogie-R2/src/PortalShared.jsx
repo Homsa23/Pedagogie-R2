@@ -103,6 +103,8 @@ export function PortalHeader({
   function openNotification(notif) {
     if (!notif.targetTab) return;
     setOpen(false);
+    // Mémorisé pour les vues montées après le changement d'onglet (ex. rapport du doyen).
+    window.__puiLastNavigation = { tab: notif.targetTab, id: notif.targetId ?? null, at: Date.now() };
     window.dispatchEvent(
       new CustomEvent("pui:navigate", { detail: { tab: notif.targetTab, id: notif.targetId ?? null } }),
     );

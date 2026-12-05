@@ -5,7 +5,8 @@ import { find, filter, list } from "../db.js";
 import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import { dayLabel, frDate, slotRangeLabel } from "../helpers.js";
-import { dayOfIso, frShortDate, roomOccupancy, weekStart, weightsFrom } from "../analytics.js";
+import { dayOfIso, frShortDate, roomOccupancy, weekLabel, weekStart, weightsFrom } from "../analytics.js";
+import { forwardFor, forwardsFor } from "../weeklyFlow.js";
 import { endPdf, pdfHeader, pdfKpis, pdfParagraph, pdfSection, pdfTable, startPdf } from "../pdfLayout.js";
 import { computeStatsOverview, computeTeacherLoad, computeWeeklyReport } from "./reports.js";
 import { sortExams } from "./schedule.js";
@@ -255,18 +256,34 @@ router.get("/exports/teacher-load.pdf", requireAuth, requireRole("A2", "N1", "N2
 
 router.get("/exports/weekly-report.pdf", requireAuth, requireRole("A2", "N1", "N2", "N3"), (req, res) => {
   const week = weekStart(req.query.week ? String(req.query.week) : new Date());
-  const snapshot = find("weeklyReports", (item) => item.week === week);
-  const report = snapshot ?? computeWeeklyReport(week, req.user);
-  const teachers = req.user.role === "A2"
-    ? report.teachers.filter((row) => row.teacherMatricule === req.user.matricule)
-    : report.teachers;
+  // Circuit A2 → N1 → N2 : chacun exporte ce qu'il a le droit de voir.
+  let teachers;
+  let scopeLabel;
+  let report;
+  if (req.user.role === "N2" || req.user.role === "N3") {
+    const forwards = forwardsFor(week);
+    teachers = forwards.flatMap((item) => item.teachers);
+    report = { label: weekLabel(week) };
+    scopeLabel = forwards.length > 0
+      ? forwards.map((item) => `${item.department} — transmis par ${item.forwardedBy} le ${item.forwardedAt}`).join(" ; ")
+      : "Aucun rapport transmis par les chefs de département";
+  } else if (req.user.role === "N1") {
+    const forward = forwardFor(week, req.user.department);
+    report = forward ?? computeWeeklyReport(week, req.user);
+    teachers = report.teachers;
+    scopeLabel = forward ? `Transmis au doyen le ${forward.forwardedAt}` : `${req.user.department} — calcul en direct`;
+  } else {
+    report = computeWeeklyReport(week, req.user);
+    teachers = report.teachers.filter((row) => row.teacherMatricule === req.user.matricule);
+    scopeLabel = "Rapport personnel";
+  }
   recordAudit({ req, action: "EXPORT_WEEKLY_REPORT_PDF", target: week, detail: `Export PDF du rapport hebdomadaire (${report.label}).` });
 
   const doc = startPdf(res, `pui-r2-rapport-hebdo-${week}.pdf`, { landscape: true });
   pdfHeader(doc, {
     title: "Rapport hebdomadaire d'activité des enseignants",
     subtitle: report.label,
-    scope: snapshot ? `Envoyé le ${snapshot.sentAt}` : "Calcul en direct",
+    scope: scopeLabel,
   });
   const totals = teachers.reduce(
     (acc, row) => ({

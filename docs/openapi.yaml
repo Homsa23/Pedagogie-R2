@@ -713,22 +713,22 @@ paths:
   /api/reports/weekly:
     get:
       tags: [Rapports & statistiques]
-      summary: Rapport hebdomadaire d'activité et d'absences des enseignants
-      description: A2 ne reçoit que sa propre ligne ; N1 son département ; N2 / N3 en lecture. Toute date est ramenée au dimanche de la semaine.
+      summary: Rapport hebdomadaire selon le profil (circuit A2 → N1 → N2)
+      description: |
+        A2 : sa propre semaine + `submitted`, `submittedAt`, `submissions` (un envoi par département).
+        N1 : enseignants de SON département, chaque ligne avec `submission` (reçu / null = en attente), `received`, `pending`, `forwardedToDean`, `forwardedAt`, `forwardedBy`.
+        N2 / N3 : uniquement les rapports transmis par les chefs (`departmentReports` : transmis ou « en attente du chef »), lecture seule.
+        Sans `week` : N1 → dernière semaine reçue non transmise, N2/N3 → dernière semaine transmise, A2 → semaine courante.
       parameters:
-        - { in: query, name: week, schema: { type: string, format: date, example: "2026-11-22" } }
+        - { in: query, name: week, schema: { type: string, format: date }, description: "Toute date, ramenée au dimanche de la semaine" }
       responses:
-        "200":
-          description: Rapport calculé en direct (+ état d'envoi et semaines disponibles)
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/WeeklyReport" }
-        "403": { description: Rôle A1 }
-  /api/reports/weekly/send:
+        "200": { description: Rapport }
+        "403": { description: A1 }
+  /api/reports/weekly/submit:
     post:
       tags: [Rapports & statistiques]
-      summary: Générer & envoyer le rapport de la semaine (N1)
-      description: Enregistre le snapshot `weeklyReports/wr-<semaine>`, notifie N1 (« Rapport hebdomadaire disponible », targetTab pilotage) et journalise WEEKLY_REPORT_SENT. Le planificateur l'envoie aussi automatiquement le jeudi soir, sans doublon.
+      summary: L'enseignant envoie son rapport de la semaine au chef de département (A2 uniquement)
+      description: Enregistre `weeklyReports/wr-t-<matricule>-<département>-<semaine>` (statut `submitted_to_n1`, sans doublon au renvoi), notifie le N1 du département (« Rapport hebdomadaire reçu », targetTab pilotage) et journalise WEEKLY_REPORT_SUBMIT. Un enseignant partagé envoie un rapport par département (séances de ce département uniquement), sauf si `department` est précisé.
       requestBody:
         content:
           application/json:
@@ -736,10 +736,38 @@ paths:
               type: object
               properties:
                 week: { type: string, format: date }
+                department: { type: string }
+                note: { type: string, maxLength: 1000 }
       responses:
-        "201": { description: Snapshot créé }
-        "200": { description: Snapshot régénéré (renvoi manuel) }
-        "403": { description: Rôle non N1 }
+        "201": { description: Rapport envoyé }
+        "200": { description: Rapport renvoyé (mis à jour) }
+        "403": { description: Rôle non A2 ou département où l'enseignant n'intervient pas }
+        "409": { description: Aucune séance ni absence cette semaine }
+  /api/reports/weekly/forward:
+    post:
+      tags: [Rapports & statistiques]
+      summary: Le chef de département transmet au doyen les rapports reçus (N1 uniquement)
+      description: Enregistre `weeklyReports/wr-dean-<département>-<semaine>` (statut `forwarded_to_n2`) avec les lignes des enseignants ayant envoyé leur rapport, notifie le doyen N2 (jamais le N1 lui-même) et journalise WEEKLY_REPORT_FORWARD_DEAN.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                week: { type: string, format: date }
+                note: { type: string, maxLength: 1000 }
+      responses:
+        "201": { description: Rapport transmis au doyen }
+        "200": { description: Rapport retransmis (mis à jour) }
+        "403": { description: Rôle non N1 ou autre département }
+        "409": { description: Aucun rapport d'enseignant reçu pour cette semaine }
+  /api/reports/weekly/send:
+    post:
+      tags: [Rapports & statistiques]
+      summary: Supprimé — le chef de département ne génère plus de rapport pour lui-même
+      deprecated: true
+      responses:
+        "403": { description: Toujours refusé (utiliser /submit puis /forward) }
   /api/stats/overview:
     get:
       tags: [Rapports & statistiques]

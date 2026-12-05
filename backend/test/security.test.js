@@ -27,7 +27,7 @@ const { insert, list, update } = await import("../src/db.js");
 const { ensureSeedExtensions } = await import("../src/seed.js");
 const { sameDepartment } = await import("../src/helpers.js");
 const { computeAutoAssignments } = await import("../src/wishLogic.js");
-const { sendWeeklyReport } = await import("../src/routes/reports.js");
+const { remindWeeklyReports } = await import("../src/routes/reports.js");
 const { setClock } = await import("../src/clock.js");
 
 let server;
@@ -1092,8 +1092,14 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
       const res = await call("GET", `/api/reports/weekly?week=2026-11-25`, { as: alias });
       assert.equal(res.status, 200, alias);
       assert.equal(res.body.week, SEEDED_WEEK, "toute date est ramenée au dimanche");
-      assert.ok(res.body.teachers.length >= 7, alias);
     }
+    const n1 = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    assert.ok(n1.body.teachers.length >= 7, "N1 : tous les enseignants de son département");
+    // N2 / N3 : uniquement ce que les chefs de département ont transmis (rien encore cette semaine).
+    const dean = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n2" });
+    assert.equal(dean.body.forwardedToDean, false);
+    assert.equal(dean.body.teachers.length, 0);
+    assert.deepEqual(dean.body.departmentReports.map((item) => item.forwarded), dean.body.departmentReports.map(() => false));
   });
 
   test("Rapport hebdomadaire : comptes CM / TD / TP, heures pondérées et absences exacts", async () => {
@@ -1134,31 +1140,121 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     assert.equal(res.body.totals.sessions, 22);
   });
 
-  test("POST /api/reports/weekly/send : N1 uniquement, snapshot, notification N1 et audit", async () => {
-    for (const alias of ["teacher", "studentG1", "n2", "n3"]) {
+  test("Rapport hebdomadaire : le chef de département ne peut ni générer ni s'envoyer un rapport (403)", async () => {
+    for (const alias of ["n1", "n2", "n3", "studentG1", "teacher"]) {
       const res = await call("POST", "/api/reports/weekly/send", { as: alias, body: { week: SEEDED_WEEK } });
+      assert.equal(res.status, 403, `/send supprimé (${alias})`);
+    }
+    for (const alias of ["n1", "n2", "n3", "studentG1"]) {
+      const res = await call("POST", "/api/reports/weekly/submit", { as: alias, body: { week: SEEDED_WEEK } });
+      assert.equal(res.status, 403, `/submit réservé aux enseignants (${alias})`);
+    }
+  });
+
+  test("A2 → N1 : l'enseignant envoie son rapport, le chef le reçoit et est notifié (sans doublon)", async () => {
+    const before = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    const benaliBefore = before.body.teachers.find((row) => row.teacherMatricule === ACCOUNTS.teacher);
+    assert.equal(benaliBefore.submission, null, "en attente de l'enseignant");
+
+    const sent = await call("POST", "/api/reports/weekly/submit", { as: "teacher", body: { week: SEEDED_WEEK, note: "Absence du 26/11 déclarée." } });
+    assert.equal(sent.status, 201);
+    const record = sent.body.submissions[0];
+    assert.equal(record.status, "submitted_to_n1");
+    assert.equal(record.department, "Département Informatique");
+    assert.deepEqual([record.taught.CM, record.taught.TD, record.taught.TP], [3, 1, 1]);
+    assert.equal(record.absences.count, 1);
+    assert.equal(record.toMakeUp.length, 1);
+    assert.equal(latestAudit("WEEKLY_REPORT_SUBMIT").actorRole, "A2");
+
+    const notif = (await notificationsOf("n1")).find((item) => item.title === "Rapport hebdomadaire reçu" && item.targetId === SEEDED_WEEK);
+    assert.ok(notif, "N1 notifié");
+    assert.equal(notif.targetTab, "pilotage");
+    assert.ok(!(await notificationsOf("n1math")).some((item) => item.title === "Rapport hebdomadaire reçu" && item.targetId === SEEDED_WEEK), "autre département non notifié");
+
+    const view = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    const benali = view.body.teachers.find((row) => row.teacherMatricule === ACCOUNTS.teacher);
+    assert.equal(benali.submission.status, "submitted_to_n1");
+    assert.equal(benali.submission.note, "Absence du 26/11 déclarée.");
+    assert.equal(view.body.received, 1);
+    assert.equal(view.body.forwardedToDean, false);
+
+    const own = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "teacher" });
+    assert.equal(own.body.submitted, true);
+    assert.ok(own.body.submittedAt);
+
+    const again = await call("POST", "/api/reports/weekly/submit", { as: "teacher", body: { week: SEEDED_WEEK } });
+    assert.equal(again.status, 200, "renvoi : même rapport mis à jour");
+    assert.equal(list("weeklyReports").filter((item) => item.kind === "teacher_submission" && item.week === SEEDED_WEEK && item.teacherMatricule === ACCOUNTS.teacher).length, 1);
+  });
+
+  test("Enseignant partagé : un rapport par département, chacun reçu par son chef uniquement", async () => {
+    const sent = await call("POST", "/api/reports/weekly/submit", { as: "shared", body: { week: SEEDED_WEEK } });
+    assert.equal(sent.status, 201);
+    assert.deepEqual(sent.body.submissions.map((item) => item.department).sort(), ["Département Informatique", "Département Mathématiques"]);
+    const math = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1math" });
+    const row = math.body.teachers.find((item) => item.teacherMatricule === ACCOUNTS.shared);
+    assert.ok(row.submission);
+    assert.ok(row.modules.every((entry) => entry.module === "Algèbre linéaire"), "seulement ses séances de Mathématiques");
+    const foreign = await call("POST", "/api/reports/weekly/submit", { as: "teacher", body: { week: SEEDED_WEEK, department: "Département Mathématiques" } });
+    assert.equal(foreign.status, 403);
+  });
+
+  test("N1 → N2 : transmission au doyen (N1 seul, son département), doyen notifié, N1 jamais auto-notifié", async () => {
+    for (const alias of ["studentG1", "teacher", "n2", "n3"]) {
+      const res = await call("POST", "/api/reports/weekly/forward", { as: alias, body: { week: SEEDED_WEEK } });
       assert.equal(res.status, 403, alias);
     }
-    const sent = await call("POST", "/api/reports/weekly/send", { as: "n1", body: { week: SEEDED_WEEK } });
-    assert.equal(sent.status, 201);
-    assert.equal(sent.body.week, SEEDED_WEEK);
-    assert.equal(sent.body.totals.absences, 2);
-    const audit = latestAudit("WEEKLY_REPORT_SENT");
-    assert.equal(audit.actorRole, "N1");
-    assert.equal(audit.meta.week, SEEDED_WEEK);
-    const notif = (await notificationsOf("n1")).find((item) => item.title === "Rapport hebdomadaire disponible");
-    assert.ok(notif);
-    assert.equal(notif.targetTab, "pilotage");
-    assert.equal(notif.targetId, SEEDED_WEEK);
-    assert.ok(!(await notificationsOf("teacher")).some((item) => item.title === "Rapport hebdomadaire disponible"));
+    const cross = await call("POST", "/api/reports/weekly/forward", { as: "n1math", body: { week: SEEDED_WEEK, department: "Département Informatique" } });
+    assert.equal(cross.status, 403, "autre département");
+    const empty = await call("POST", "/api/reports/weekly/forward", { as: "n1", body: { week: "2026-10-04" } });
+    assert.equal(empty.status, 409, "aucun rapport reçu cette semaine");
 
-    const again = await call("POST", "/api/reports/weekly/send", { as: "n1", body: { week: SEEDED_WEEK } });
-    assert.equal(again.status, 200, "renvoi : snapshot régénéré");
-    assert.equal(list("weeklyReports").filter((item) => item.week === SEEDED_WEEK).length, 1);
-    const auto = sendWeeklyReport({ week: SEEDED_WEEK, auto: true });
-    assert.equal(auto.skipped, true, "le planificateur n'envoie jamais deux fois la même semaine");
-    const view = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
-    assert.equal(view.body.sent, true);
+    const n1Before = (await notificationsOf("n1")).length;
+    const forwarded = await call("POST", "/api/reports/weekly/forward", { as: "n1", body: { week: SEEDED_WEEK, note: "Une absence à rattraper." } });
+    assert.equal(forwarded.status, 201);
+    assert.equal(forwarded.body.status, "forwarded_to_n2");
+    assert.equal(forwarded.body.id, "wr-dean-informatique-" + SEEDED_WEEK);
+    assert.equal(forwarded.body.department, "Département Informatique");
+    assert.deepEqual(forwarded.body.teachers.map((row) => row.teacherMatricule).sort(), [ACCOUNTS.teacher, ACCOUNTS.shared].sort());
+    assert.equal(latestAudit("WEEKLY_REPORT_FORWARD_DEAN").actorRole, "N1");
+
+    const deanNotif = (await notificationsOf("n2")).find((item) => item.title === "Rapport hebdomadaire transmis — Département Informatique");
+    assert.ok(deanNotif, "doyen notifié");
+    assert.equal(deanNotif.targetTab, "pilotage");
+    assert.equal(deanNotif.targetId, SEEDED_WEEK);
+    const n1After = await notificationsOf("n1");
+    assert.equal(n1After.length, n1Before, "aucune notification au chef de département lui-même");
+    assert.ok(!n1After.some((item) => /transmis/.test(item.title)));
+
+    const dean = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n2" });
+    const info = dean.body.departmentReports.find((item) => item.department === "Département Informatique");
+    assert.equal(info.forwarded, true);
+    assert.equal(info.forwardedBy, "Pr. Karim Mansouri");
+    assert.equal(info.teachers.length, 2);
+    assert.equal(dean.body.departmentReports.find((item) => item.department === "Département Mathématiques").forwarded, false);
+    const n1View = await call("GET", `/api/reports/weekly?week=${SEEDED_WEEK}`, { as: "n1" });
+    assert.equal(n1View.body.forwardedToDean, true);
+    assert.equal(n1View.body.teachers.find((row) => row.teacherMatricule === ACCOUNTS.teacher).submission.status, "forwarded_to_n2");
+    const pdf = await call("GET", `/api/exports/weekly-report.pdf?week=${SEEDED_WEEK}`, { as: "n2" });
+    assert.equal(pdf.status, 200);
+  });
+
+  test("Démo : rapports d'enseignants déjà reçus par le chef d'Informatique, prêts à transmettre", async () => {
+    const res = await call("GET", "/api/reports/weekly", { as: "n1" });
+    assert.ok(res.body.received >= 1, "au moins un rapport reçu");
+    assert.equal(res.body.forwardedToDean, false);
+    assert.ok(res.body.teachers.some((row) => row.submission?.status === "submitted_to_n1"));
+    assert.equal(list("weeklyReports").filter((item) => !item.kind).length, 0, "plus d'ancien rapport auto-envoyé");
+  });
+
+  test("Rappel de fin de semaine aux enseignants qui n'ont pas envoyé leur rapport (une seule fois)", () => {
+    const thursday = new Date("2026-11-26T18:00:00");
+    const first = remindWeeklyReports(thursday);
+    assert.equal(first.skipped, false);
+    assert.ok(first.reminded >= 1);
+    assert.equal(remindWeeklyReports(thursday).skipped, true);
+    const reminded = list("notifications").filter((item) => item.title === "Rapport hebdomadaire à envoyer");
+    assert.ok(!reminded.some((item) => item.targetTeacher === ACCOUNTS.teacher), "Benali a déjà envoyé son rapport");
   });
 
   test("Notification : publication de l'EDT ciblée sur la promo (lien profond edt)", async () => {

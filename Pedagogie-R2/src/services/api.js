@@ -483,8 +483,11 @@ export const api = {
   reports: {
     weekly: (week) =>
       request(`/api/reports/weekly${week ? `?week=${encodeURIComponent(week)}` : ""}`),
-    send: (week) =>
-      request("/api/reports/weekly/send", { method: "POST", body: week ? { week } : {} }),
+    // A2 → N1 : l'enseignant envoie son rapport ; N1 → N2 : le chef le transmet au doyen.
+    submit: ({ week, department, note } = {}) =>
+      request("/api/reports/weekly/submit", { method: "POST", body: { week, department, note } }),
+    forward: ({ week, note } = {}) =>
+      request("/api/reports/weekly/forward", { method: "POST", body: { week, note } }),
   },
   stats: {
     overview: () => request("/api/stats/overview"),

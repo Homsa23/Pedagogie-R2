@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
-import { find, insert, list, replaceCollection, update } from "./db.js";
+import { find, insert, list, remove, replaceCollection, update } from "./db.js";
+import { submitTeacherReport } from "./weeklyFlow.js";
 import { buildGrades, semesterOf } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
 import { ensureCdcKit, ensureStudentKit } from "./seedKit.js";
@@ -9,6 +10,8 @@ import { ensureCdcKit, ensureStudentKit } from "./seedKit.js";
 /* -------------------------------------------------------------------------- */
 
 const DEMO_PASSWORD = "demo1234";
+// Semaine des rapports hebdomadaires de démonstration (29 nov. → 3 déc. 2026).
+export const WEEKLY_DEMO_WEEK = "2026-11-29";
 
 const MODULES = [
   {
@@ -563,6 +566,44 @@ export function ensureSeedExtensions() {
   const wrongSemester = list("grades").filter((item) => item.semestre !== semesterOf(item.promo));
   wrongSemester.forEach((item) => update("grades", item.id, { semestre: semesterOf(item.promo) }));
   if (wrongSemester.length > 0) added.push(`semestre corrigé sur ${wrongSemester.length} note(s) PROGRES`);
+
+  // Rapports hebdomadaires A2 → N1 → N2 : les anciens rapports « générés par N1
+  // pour lui-même » sont retirés ; 2 rapports d'enseignants déjà envoyés au chef
+  // d'Informatique (semaine du 29 nov.), prêts à être transmis au doyen.
+  if (!find("meta", (item) => item.key === "weeklyFlowSeeded")) {
+    list("weeklyReports").filter((item) => !item.kind).forEach((item) => remove("weeklyReports", item.id));
+    let seeded = 0;
+    for (const matricule of ["ENS-2026-02", "ENS-2026-06"]) {
+      const teacher = find("users", (item) => item.matricule === matricule);
+      if (!teacher) continue;
+      const result = submitTeacherReport({
+        week: WEEKLY_DEMO_WEEK,
+        teacher,
+        department: "Département Informatique",
+        note: matricule === "ENS-2026-02" ? "Semaine complète, TD d'Algorithmique assurés." : "",
+      });
+      if (result.error) continue;
+      seeded += 1;
+      insert("notifications", {
+        targetRoles: ["N1"],
+        targetMatricule: null,
+        recipientMatricule: null,
+        targetPromo: null,
+        targetGroup: null,
+        targetTeacher: null,
+        targetDepartment: "Département Informatique",
+        targetTab: "pilotage",
+        targetId: result.record.week,
+        title: "Rapport hebdomadaire reçu",
+        message: `${teacher.name} a envoyé son rapport (${result.record.label}) : ${result.record.taught.sessions} séance(s) (${result.record.taught.CM} CM · ${result.record.taught.TD} TD · ${result.record.taught.TP} TP), ${result.record.absences.count} absence(s), ${result.record.toMakeUp.length} séance(s) à rattraper.`,
+        createdAt: result.record.submittedAt,
+        createdAtIso: result.record.submittedAtIso,
+        readBy: [],
+      });
+    }
+    insert("meta", { id: "meta-weekly-flow", key: "weeklyFlowSeeded", value: true });
+    if (seeded > 0) added.push(`${seeded} rapport(s) hebdomadaire(s) d'enseignant reçus par le chef de département`);
+  }
 
   // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
   const threshold = find("meta", (item) => item.key === "absenceThreshold");
