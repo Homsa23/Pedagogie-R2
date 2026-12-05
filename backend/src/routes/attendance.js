@@ -3,6 +3,7 @@ import {
   absenceCountsForThreshold,
   getDepartmentSettings,
 } from "../settings.js";
+import { isSectionWide } from "../analytics.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -70,10 +71,24 @@ function upsertAttendance(sessionId, date = today()) {
   });
 }
 
-function rosterForGroup(group) {
-  return list("users").filter(
-    (item) => item.role === "A1" && item.group === group,
-  );
+/**
+ * Liste d'appel d'une séance : étudiants de la même promotion et du groupe
+ * (toute la section pour un CM), plus les étudiants endettés (RG-21) inscrits
+ * individuellement à cette matière/ce groupe.
+ */
+export function rosterForSession(session) {
+  const sectionWide = isSectionWide(session);
+  return list("users").filter((item) => {
+    if (item.role !== "A1") return false;
+    const owes = (item.debts ?? []).some(
+      (debt) =>
+        debt.sessionId === session.id ||
+        (debt.module === session.module && debt.promo === session.promo && (sectionWide || debt.group === session.group)),
+    );
+    if (owes) return true;
+    if (session.promo && item.promo !== session.promo) return false;
+    return sectionWide || item.group === session.group;
+  });
 }
 
 /** RG-12 : seuil d'absences fixé par le chef de département, 5 par défaut. */
@@ -268,19 +283,19 @@ router.post(
         error: "Scan refusé : votre compte n'est inscrit dans aucun groupe pédagogique.",
       });
     }
-    if (session.promo !== req.user.promo) {
+    const enrolled = rosterForSession(session).some(
+      (student) => student.id === req.user.id,
+    );
+    if (!enrolled && session.promo !== req.user.promo) {
       return res.status(403).json({
         error: `Scan refusé : cette séance est réservée à la promotion ${session.promo} (vous êtes inscrit en ${req.user.promo}).`,
       });
     }
-    if (session.group !== req.user.group) {
+    if (!enrolled && session.group !== req.user.group) {
       return res.status(403).json({
         error: `Scan refusé (P-02) : cette séance est réservée au ${session.group} (vous appartenez au ${req.user.group}).`,
       });
     }
-    const enrolled = rosterForGroup(session.group).some(
-      (student) => student.id === req.user.id,
-    );
     if (!enrolled) {
       return res.status(403).json({
         error: "Scan refusé : vous n'êtes pas inscrit dans la liste de ce groupe.",
@@ -330,7 +345,7 @@ router.get(
       return res.status(403).json({ error: "Accès refusé à cette séance." });
     }
     const attendance = getAttendance(session.id);
-    const roster = rosterForGroup(session.group);
+    const roster = rosterForSession(session);
     const records = attendance?.records ?? {};
     res.json({
       session,
@@ -405,7 +420,7 @@ router.post(
     recordRollCall(session.id, clockNow());
     const record = existing ?? upsertAttendance(session.id);
     const provided = req.body?.records ?? {};
-    const roster = rosterForGroup(session.group);
+    const roster = rosterForSession(session);
     const records = { ...(record.records ?? {}) };
     const absentStudents = [];
 

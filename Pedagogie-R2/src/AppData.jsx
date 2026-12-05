@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, getToken, isBackendConnected, sync } from "./services/api";
+import { api, getCurrentUser, getToken, isBackendConnected, sync } from "./services/api";
 import { INITIAL_WISHES, WISH_MODULES, WISH_TEACHERS } from "./wishData";
 import { INITIAL_EXAMS, INITIAL_TEACHER_ABSENCES } from "./reportsData";
 import {
@@ -889,6 +889,8 @@ export function AppDataProvider({ children }) {
   // Rapports hebdomadaires, absences enseignants et EMD (repli hors ligne local).
   const [teacherAbsences, setTeacherAbsences] = useState(INITIAL_TEACHER_ABSENCES);
   const [exams, setExams] = useState(INITIAL_EXAMS);
+  // Étudiants réels (comptes A1 du serveur) pour les profils de supervision.
+  const [serverStudents, setServerStudents] = useState(null);
   const [localWeeklyReports, setLocalWeeklyReports] = useState([]);
   const [deptSettings, setDeptSettings] = useState(() => ({
     department: "Département Informatique",
@@ -974,6 +976,29 @@ export function AppDataProvider({ children }) {
       } catch {
         /* hors ligne : on conserve l'EDT local */
       }
+      // Référentiels partagés : salles R13, annonces, ressources, exclusions,
+      // EDT suggérés et étudiants — tous lus depuis la base (filtrés par profil).
+      const role = getCurrentUser()?.role;
+      const load = async (call, apply) => {
+        try {
+          const data = await call();
+          if (active && Array.isArray(data)) apply(data);
+        } catch {
+          /* hors ligne ou profil non autorisé : on conserve les données locales */
+        }
+      };
+      await Promise.all([
+        load(api.rooms.list, (data) => data.length > 0 && setRooms(data)),
+        load(api.announcements.list, setAnnouncements),
+        load(api.resources.list, setResources),
+        load(api.exclusions.list, setExclusions),
+        role && role !== "A1" ? load(api.suggestedEdts.list, setSuggestedEdts) : null,
+        ["N1", "N2", "N3"].includes(role)
+          ? load(api.users.list, (data) =>
+              setServerStudents(data.filter((item) => item.role === "A1").map(({ id, name, matricule, group, promo, department }) => ({ id, name, matricule, group, promo, department }))),
+            )
+          : null,
+      ]);
       // AE-04 : absences d'enseignants (séances annulées) — l'étudiant voit celles de son groupe.
       try {
         const cancelled = await api.teacherAbsences.list();
@@ -1003,6 +1028,12 @@ export function AppDataProvider({ children }) {
         setMakeupRequests(INITIAL_MAKEUP_REQUESTS);
         setSessions(INITIAL_SESSIONS);
         setAcademicLevels(INITIAL_ACADEMIC_LEVELS);
+        setRooms(INITIAL_R13_ROOMS);
+        setAnnouncements(INITIAL_ANNOUNCEMENTS);
+        setResources(INITIAL_RESOURCES);
+        setExclusions(INITIAL_EXCLUSIONS);
+        setSuggestedEdts(INITIAL_SUGGESTED_EDTS);
+        setServerStudents(null);
         setEdtLevelStatus(Object.fromEntries(INITIAL_ACADEMIC_LEVELS.map((lvl) => [lvl.id, "brouillon"])));
         setTeacherAbsences(INITIAL_TEACHER_ABSENCES);
         setExams(INITIAL_EXAMS);
@@ -2211,6 +2242,7 @@ export function AppDataProvider({ children }) {
       title: `Nouvel EDT suggéré (${suggestion.teacher})`,
       message: `${suggestion.teacher} a envoyé un EDT suggéré (${suggestion.slots.length} séance${suggestion.slots.length > 1 ? "s" : ""}).`,
     });
+    sync(() => api.suggestedEdts.create({ id: suggestion.id, slots: suggestion.slots, note: suggestion.note }));
     return suggestion;
   }
 
@@ -2226,6 +2258,7 @@ export function AppDataProvider({ children }) {
           : item,
       ),
     );
+    sync(() => api.suggestedEdts.update(suggestionId, { status: "received" }));
     pushNotification({
       targetRoles: ["A2"],
       title: "Réception d'EDT suggéré confirmée",
@@ -2367,6 +2400,13 @@ export function AppDataProvider({ children }) {
         title: "EDT suggéré validé et intégré",
         message: `${finalNote} Consultez votre onglet Emploi du temps.`,
       });
+      sync(() =>
+        api.suggestedEdts.update(suggestionId, {
+          status: "feasible",
+          n1Feedback: finalNote,
+          assignedRooms: evaluation.map((entry) => entry.assignedRoom ?? null),
+        }),
+      );
 
       return { ok: true };
     }
@@ -2392,6 +2432,7 @@ export function AppDataProvider({ children }) {
       title: "EDT suggéré non réalisable",
       message: rejectNote,
     });
+    sync(() => api.suggestedEdts.update(suggestionId, { status: "conflict", n1Feedback: rejectNote }));
     return { ok: true };
   }
 
@@ -3097,7 +3138,7 @@ export function AppDataProvider({ children }) {
     qrSessions,
     liveAttendance,
     closedSessions,
-    allStudents: ALL_STUDENTS,
+    allStudents: serverStudents ?? ALL_STUDENTS,
     localGrades: LOCAL_GRADES,
     messages,
     sendLocalMessage,

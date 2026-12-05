@@ -233,7 +233,7 @@ function PassRateMeter({ value }) {
   );
 }
 
-function SourceFooter({ source, error, onReload }) {
+function SourceFooter({ source, error, onReload, semester = "S5" }) {
   return (
     <div className="mt-4 space-y-2">
       {error && <Notice tone="error">{error}</Notice>}
@@ -243,7 +243,7 @@ function SourceFooter({ source, error, onReload }) {
           {source === "api"
             ? "API PROGRES (synchronisée, lecture seule)"
             : "Données PROGRES simulées (mode hors ligne)"}{" "}
-          · Année 2025-2026 · Semestre S5
+          · Année 2025-2026 · Semestre {semester}
         </span>
         {source === "api" && (
           <button
@@ -333,6 +333,7 @@ export function StudentGradesView({ user }) {
   const rows = [...grades].sort(byModuleOrder);
   const overall = overallForStudent(rows);
   const admittedCount = rows.filter((item) => item.statut === "Admis").length;
+  const semester = rows[0]?.semestre ?? "S5";
 
   return (
     <section aria-labelledby="student-grades-title">
@@ -353,7 +354,7 @@ export function StudentGradesView({ user }) {
         <StatTile
           label="Crédits acquis"
           value={`${overall.credits} / ${overall.creditsMax}`}
-          hint="Semestre S5"
+          hint={`Semestre ${semester}`}
         />
         <StatTile
           label="Modules validés"
@@ -496,7 +497,7 @@ export function StudentGradesView({ user }) {
         </>
       )}
 
-      <SourceFooter source={source} error={error} onReload={reload} />
+      <SourceFooter source={source} error={error} onReload={reload} semester={semester} />
     </section>
   );
 }

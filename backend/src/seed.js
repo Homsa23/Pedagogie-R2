@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { find, insert, list, replaceCollection, update } from "./db.js";
 import { buildGrades } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
-import { ensureCdcKit } from "./seedKit.js";
+import { ensureCdcKit, ensureStudentKit } from "./seedKit.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Référentiel PUI — R2 (jeu de démonstration)                                */
@@ -553,8 +553,11 @@ function buildSeedMessages() {
 export function ensureSeedExtensions() {
   const added = [];
 
-  const kit = ensureCdcKit(bcrypt.hashSync(DEMO_PASSWORD, 10));
+  const kitHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
+  const kit = ensureCdcKit(kitHash);
   if (kit) added.push(kit);
+  const studentKit = ensureStudentKit(kitHash, (students) => buildGrades(students, list("modules")));
+  if (studentKit) added.push(studentKit);
 
   // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
   const threshold = find("meta", (item) => item.key === "absenceThreshold");

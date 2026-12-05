@@ -355,6 +355,7 @@ export const api = {
     checkAccess: checkResourceAccess,
   },
   announcements: {
+    list: () => request("/api/announcements"),
     publish: (payload) =>
       request("/api/announcements", { method: "POST", body: payload }),
   },
@@ -399,6 +400,7 @@ export const api = {
     assign: (payload) => request("/api/wishes/assign", { method: "POST", body: payload }),
   },
   exclusions: {
+    list: () => request("/api/exclusions"),
     propose: (payload) =>
       request("/api/exclusions", { method: "POST", body: payload }),
     decide: async (id, decision, note, verificationCode) => {
@@ -494,6 +496,14 @@ export const api = {
       ),
     update: (payload) =>
       request("/api/settings", { method: "PUT", body: payload }),
+  },
+  suggestedEdts: {
+    list: () => request("/api/suggested-edts"),
+    create: (payload) => request("/api/suggested-edts", { method: "POST", body: payload }),
+    update: (id, payload) => request(`/api/suggested-edts/${encodeURIComponent(id)}`, { method: "PATCH", body: payload }),
+  },
+  users: {
+    list: () => request("/api/auth/users"),
   },
   exams: {
     list: () => request("/api/exams"),

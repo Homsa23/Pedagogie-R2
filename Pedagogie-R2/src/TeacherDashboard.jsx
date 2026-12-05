@@ -1522,9 +1522,17 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   mergeRef.current = mergeRemoteAttendance;
   const knownPresentRef = useRef({ sessionId: null, ids: null });
 
-  const localStudents = GROUP_ROSTERS[session?.group] ?? [];
   const remoteRoster =
     remote.sessionId === session?.id ? remote.roster : [];
+  // Liste d'appel : celle du serveur dès qu'elle est connue (promotion, CM de
+  // section, étudiants endettés) ; la liste locale de démo ne sert qu'à
+  // conserver les identifiants locaux et en mode hors ligne (Licence 3).
+  const demoRoster =
+    !session?.promo || session.promo === "Licence 3" ? GROUP_ROSTERS[session?.group] ?? [] : [];
+  const localStudents =
+    remoteRoster.length > 0
+      ? demoRoster.filter((student) => remoteRoster.some((entry) => entry.id === student.id || entry.matricule === student.matricule))
+      : demoRoster;
   // Étudiants inscrits côté serveur mais absents du référentiel local de démo.
   const extraStudents = remoteRoster
     .filter(

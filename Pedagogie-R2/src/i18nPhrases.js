@@ -251,6 +251,13 @@ export const PATTERNS = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
 
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+  ["Semestre {}", "Semester {0}", "السداسي {0}"],
+  ["· Année 2025-2026 · Semestre {}", "· Year 2025-2026 · Semester {0}", "· السنة 2025-2026 · السداسي {0}"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+
 ];
 
 export const PHRASES = [
@@ -1412,4 +1419,10 @@ export const PHRASES = [
   ["Ouvrir le menu", "Open menu", "فتح القائمة"],
   ["Fermer le menu", "Close menu", "إغلاق القائمة"],
   ["Navigation", "Navigation", "التنقل"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["· Année 2025-2026 · Semestre", "· Year 2025-2026 · Semester", "· السنة 2025-2026 · السداسي"],
 ];

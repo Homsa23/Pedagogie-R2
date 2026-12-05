@@ -1119,7 +1119,8 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
 
     const zerrouki = byName["Mme Lila Zerrouki"];
     assert.equal(zerrouki.absences.presumed, 1);
-    assert.deepEqual({ CM: zerrouki.taught.CM, TP: zerrouki.taught.TP }, { CM: 0, TP: 2 });
+    // + CM de Structures de données (Licence 2, ses-l2-4).
+    assert.deepEqual({ CM: zerrouki.taught.CM, TP: zerrouki.taught.TP }, { CM: 1, TP: 2 });
     const amrani = byName["M. Sofiane Amrani"];
     assert.equal(amrani.absences.count, 0, "absence levée : séance comptée comme assurée");
     assert.equal(amrani.absences.lifted, 1);
@@ -1128,9 +1129,9 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     assert.equal(res.body.totals.absences, 2);
     assert.equal(res.body.totals.absenceHours, 3);
     assert.equal(res.body.totals.toMakeUp, 2);
-    // 16 séances de Licence 3 + 3 TD de Licence 2 (groupes des dettes, même département) ;
+    // 16 séances de Licence 3 + 6 de Licence 2 (même département) ;
     // les séances de Mathématiques de Pr. Boudjema (enseignant partagé) sont exclues.
-    assert.equal(res.body.totals.sessions, 19);
+    assert.equal(res.body.totals.sessions, 22);
   });
 
   test("POST /api/reports/weekly/send : N1 uniquement, snapshot, notification N1 et audit", async () => {
@@ -1354,23 +1355,23 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     assert.ok(stats.absence.teachers.missedSessions >= 4);
     assert.equal(stats.absence.teachers.missedHours, stats.absence.teachers.missedSessions * 1.5);
 
-    // Semaine type du département Informatique : L3 (6 CM, 7 TD, 5 TP) + L2 (3 TD) = 21 séances × 1,5 h.
+    // Semaine type du département Informatique : L3 (6 CM, 7 TD, 5 TP) + L2 (1 CM, 5 TD) = 24 séances × 1,5 h.
     // Les séances du département de Mathématiques ne sont pas comptées.
     const totals = stats.hours.totals;
     assert.deepEqual(
       [totals.CM.hours, totals.TD.hours, totals.TP.hours, totals.rawHours],
-      [9, 15, 7.5, 31.5],
+      [10.5, 18, 7.5, 36],
     );
-    assert.deepEqual([totals.CM.pct, totals.TD.pct, totals.TP.pct], [28.6, 47.6, 23.8]);
-    assert.equal(totals.weightedHours, 24); // (6 + 10×0,75 + 5×0,5) × 1,5 = 24
+    assert.deepEqual([totals.CM.pct, totals.TD.pct, totals.TP.pct], [29.2, 50, 20.8]);
+    assert.equal(totals.weightedHours, 27.8); // (7 + 12×0,75 + 5×0,5) × 1,5 = 27,75
     const benali = stats.hours.byTeacher.find((row) => row.label === "Dr. Amine Benali");
     assert.deepEqual([benali.CM.hours, benali.TD.hours, benali.TP.hours, benali.rawHours], [4.5, 3, 1.5, 9]);
     assert.equal(benali.CM.pct, 50);
 
-    // Amphi A (salle de la faculté, partagée) : 3 créneaux d'Informatique + 1 CM de Mathématiques
-    // = 4 créneaux sur 30 (6 h / 45 h) = 13,3 %.
+    // Amphi A (salle de la faculté, partagée) : 3 créneaux de L3 + 1 CM de L2 + 1 CM de Mathématiques
+    // = 5 créneaux sur 30 (7,5 h / 45 h) = 16,7 %.
     const amphi = stats.rooms.rooms.find((room) => room.code === "Amphi A");
-    assert.deepEqual([amphi.reservedSlots, amphi.totalSlots, amphi.reservedHours, amphi.availableHours, amphi.rate], [4, 30, 6, 45, 13.3]);
+    assert.deepEqual([amphi.reservedSlots, amphi.totalSlots, amphi.reservedHours, amphi.availableHours, amphi.rate], [5, 30, 7.5, 45, 16.7]);
     const s10 = stats.rooms.rooms.find((room) => room.code === "Salle S-10");
     assert.equal(s10.status, "maintenance");
     const active = stats.rooms.rooms.filter((room) => room.status !== "maintenance");
@@ -1814,5 +1815,55 @@ describe("12. Paramètres P-00 côté serveur (RG-11, RG-12, RG-15, isolement)",
     await call("PUT", "/api/settings", { as: "n1", body: { pondTD: 1 } });
     const afterStats = (await call("GET", "/api/stats/overview?weeks=1", { as: "n1" })).body.hours.totals.weightedHours;
     assert.ok(afterStats > beforeStats, "l'augmentation de pondTD augmente les heures pondérées");
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("13. Données connectées : listes d'appel, EDT suggérés, étudiants de test", () => {
+  const rosterOf = async (sessionId) => {
+    const res = await call("GET", `/api/attendance/sessions/${sessionId}`, { as: "n1" });
+    assert.equal(res.status, 200, sessionId);
+    return res.body.roster.map((entry) => entry.matricule);
+  };
+
+  test("Liste d'appel : même promotion uniquement (Groupe 1 existe aussi en Licence 2 et en Mathématiques)", async () => {
+    const roster = await rosterOf("ses-2");
+    assert.ok(roster.includes("202331045891"));
+    assert.ok(!roster.some((matricule) => /^2024310480|^2023310470/.test(matricule)), "aucun étudiant d'une autre promotion");
+  });
+
+  test("Liste d'appel d'un CM « Tous les groupes » : toute la section + étudiants endettés (RG-21)", async () => {
+    const roster = await rosterOf("ses-l2-4");
+    assert.equal(roster.filter((matricule) => matricule.startsWith("2024310480")).length, 16);
+    assert.ok(roster.includes("202331045912"), "dette de Structures de données (Licence 2)");
+    const td = await rosterOf("ses-l2-1");
+    assert.equal(td.filter((matricule) => matricule.startsWith("2024310480")).length, 8);
+    assert.ok(td.includes("202331045912"), "étudiante endettée inscrite au TD de sa dette");
+  });
+
+  test("EDT suggéré : stocké côté serveur, visible par le chef du département uniquement", async () => {
+    const created = await call("POST", "/api/suggested-edts", {
+      as: "teacher",
+      body: { id: "sedt-test-1", note: "Test", slots: [{ promo: "Licence 3", group: "Groupe 1", module: "Algorithmique", type: "TD", day: "jeudi", slot: "16:00" }] },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.id, "sedt-test-1");
+    assert.ok((await call("GET", "/api/suggested-edts", { as: "n1" })).body.some((item) => item.id === "sedt-test-1"));
+    assert.ok(!(await call("GET", "/api/suggested-edts", { as: "n1math" })).body.some((item) => item.id === "sedt-test-1"));
+    assert.equal((await call("PATCH", "/api/suggested-edts/sedt-test-1", { as: "n1math", body: { status: "received" } })).status, 403);
+    assert.equal((await call("POST", "/api/suggested-edts", { as: "n1", body: { slots: [] } })).status, 403);
+    const received = await call("PATCH", "/api/suggested-edts/sedt-test-1", { as: "n1", body: { status: "received" } });
+    assert.equal(received.body.status, "received");
+    const notes = (await call("GET", "/api/notifications", { as: "teacher" })).body;
+    assert.ok(notes.some((item) => item.title === "Réception d'EDT suggéré confirmée"));
+  });
+
+  test("Étudiants de test : 16 en Licence 2, relevés PROGRES avec les modules de leur promotion", () => {
+    const l2 = list("users").filter((item) => item.role === "A1" && item.promo === "Licence 2");
+    assert.equal(l2.length, 16);
+    const mathGrades = list("grades").filter((item) => item.studentMatricule === "202331047001").map((item) => item.module).sort();
+    assert.deepEqual(mathGrades, ["Algèbre linéaire", "Analyse numérique", "Probabilités et statistiques"]);
+    const l2Grades = list("grades").filter((item) => item.studentMatricule === "202431048001").map((item) => item.module).sort();
+    assert.deepEqual(l2Grades, ["Logique mathématique", "Structures de données", "Systèmes d'information"]);
   });
 });

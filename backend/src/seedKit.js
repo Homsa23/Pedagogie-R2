@@ -239,3 +239,109 @@ export function ensureCdcKit(passwordHash) {
   insert("meta", { id: "meta-cdc-kit", key: KIT_MARKER, value: new Date().toISOString() });
   return "jeu de démonstration du CDC (2e département, endettés, historique d'appels)";
 }
+
+/* ------------------------------------------------------------------------ */
+/*  Étudiants de test supplémentaires (Licence 2 Informatique) + relevés     */
+/* ------------------------------------------------------------------------ */
+export const STUDENT_KIT_MARKER = "studentKitSeeded";
+
+const L2_STUDENTS = [
+  ["202431048001", "Aouadi Yasmine", "Groupe 1"],
+  ["202431048002", "Belhadj Karim", "Groupe 1"],
+  ["202431048003", "Chikhi Amel", "Groupe 1"],
+  ["202431048004", "Djebbar Walid", "Groupe 1"],
+  ["202431048005", "Ferhani Sonia", "Groupe 1"],
+  ["202431048006", "Ghezali Nassim", "Groupe 1"],
+  ["202431048007", "Hadjadj Rania", "Groupe 1"],
+  ["202431048008", "Kaci Mourad", "Groupe 1"],
+  ["202431048009", "Larbi Ines", "Groupe 2"],
+  ["202431048010", "Meddah Sofiane", "Groupe 2"],
+  ["202431048011", "Nouri Khadidja", "Groupe 2"],
+  ["202431048012", "Oukaci Hamza", "Groupe 2"],
+  ["202431048013", "Rahmani Dounia", "Groupe 2"],
+  ["202431048014", "Saidani Adel", "Groupe 2"],
+  ["202431048015", "Taleb Selma", "Groupe 2"],
+  ["202431048016", "Ziani Anis", "Groupe 2"],
+];
+
+// Compléments de l'EDT de Licence 2 (sans conflit avec les autres niveaux).
+const L2_SESSIONS = [
+  ["ses-l2-4", "Licence 2", "lundi", "13:00", "Structures de données", "CM", "Tous les groupes", "Amphi A", "Mme Lila Zerrouki"],
+  ["ses-l2-5", "Licence 2", "mercredi", "11:00", "Systèmes d'information", "TD", "Groupe 1", "Salle B-04", "Mme Sarah Ouali"],
+  ["ses-l2-6", "Licence 2", "dimanche", "13:00", "Logique mathématique", "TD", "Groupe 2", "Salle C-03", "M. Mehdi Khelifi"],
+];
+
+// Quelques absences récentes (assiduité variée pour les statistiques).
+const L2_HISTORY = [
+  ["202431048002", "ses-l2-1", ["2026-11-15", "2026-11-22"]],
+  ["202431048004", "ses-l2-1", ["2026-11-29"]],
+  ["202431048006", "ses-l2-1", ["2026-11-15", "2026-11-22", "2026-11-29"]],
+  ["202431048010", "ses-l2-2", ["2026-11-17", "2026-11-24"]],
+  ["202431048013", "ses-l2-2", ["2026-12-01"]],
+  ["202431048016", "ses-l2-2", ["2026-11-17", "2026-11-24", "2026-12-01"]],
+];
+
+export function ensureStudentKit(passwordHash, buildGradesFor) {
+  if (find("meta", (item) => item.key === STUDENT_KIT_MARKER)) return null;
+
+  L2_STUDENTS.forEach(([matricule, name, group], index) => {
+    if (find("users", (item) => item.matricule === matricule)) return;
+    insert("users", {
+      id: `usr-${matricule}`,
+      matricule,
+      passwordHash,
+      role: "A1",
+      profile: "Étudiant",
+      name,
+      level: "Licence 2 — Informatique",
+      promo: "Licence 2",
+      group,
+      department: INFO,
+      specialty: "Informatique",
+      email: `${matricule}@etu.univ.dz`,
+      studentNumber: 200 + index,
+    });
+  });
+
+  L2_SESSIONS.forEach(([id, promo, day, slot, module, type, group, room, teacher]) => {
+    if (find("sessions", (item) => item.id === id)) return;
+    insert("sessions", { id, promo, day, slot, module, type, group, room, teacher, status: "brouillon" });
+  });
+
+  L2_HISTORY.forEach(([matricule, sessionId, dates]) => {
+    const student = find("users", (item) => item.matricule === matricule);
+    const session = find("sessions", (item) => item.id === sessionId);
+    if (!student || !session) return;
+    dates.forEach((iso) => {
+      const id = `abs-kit-${matricule}-${sessionId}-${iso}`;
+      if (find("absences", (item) => item.id === id)) return;
+      insert("absences", {
+        id,
+        studentMatricule: matricule,
+        studentName: student.name,
+        group: session.group,
+        promo: session.promo,
+        module: session.module,
+        type: session.type,
+        sessionId,
+        date: frDate(new Date(`${iso}T12:00:00`)),
+        isoDate: iso,
+        slot: slotRangeLabel(session.slot),
+        status: "non_justifiee",
+        justificatif: null,
+        createdAt: new Date(`${iso}T18:00:00`).toISOString(),
+      });
+    });
+  });
+
+  // Relevés PROGRES (lecture seule) des étudiants qui n'en ont pas encore,
+  // avec les modules de leur propre promotion.
+  const graded = new Set(list("grades").map((item) => item.studentMatricule));
+  const missing = list("users").filter((item) => item.role === "A1" && !graded.has(item.matricule));
+  buildGradesFor(missing).forEach((grade) => {
+    if (!find("grades", (item) => item.id === grade.id)) insert("grades", grade);
+  });
+
+  insert("meta", { id: "meta-student-kit", key: STUDENT_KIT_MARKER, value: new Date().toISOString() });
+  return `${L2_STUDENTS.length} étudiants de Licence 2 et relevés PROGRES de ${missing.length} étudiant(s)`;
+}

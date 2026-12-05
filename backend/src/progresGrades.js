@@ -39,15 +39,35 @@ function seededRandom(seed) {
   };
 }
 
+// Semestre d'automne de chaque année (L1 → S1, L2 → S3, L3 → S5, M1 → S1, M2 → S3).
+const SEMESTERS = { "Licence 1": "S1", "Licence 2": "S3", "Licence 3": "S5", "Master 1": "S1", "Master 2": "S3" };
+function semesterOf(promo) {
+  const key = Object.keys(SEMESTERS).find((name) => String(promo ?? "").startsWith(name));
+  return key ? SEMESTERS[key] : "S5";
+}
+
 const clampNote = (value) => Math.min(20, Math.max(0, value));
 const quarter = (value) => Math.round(clampNote(value) * 4) / 4;
 const round2 = (value) => Math.round(value * 100) / 100;
 
-export function buildStudentGrades(student) {
+/**
+ * Modules du relevé d'un étudiant : ceux de sa promotion (référentiel des
+ * modules), sinon les modules de Licence 3 Informatique.
+ */
+export function progresModulesFor(student, catalogue = []) {
+  const own = catalogue.filter((mod) => mod.promo && mod.promo === student.promo);
+  if (own.length === 0) return PROGRES_MODULES;
+  return own.map((mod) => {
+    const minor = /^(LNG|HUM)/.test(mod.code ?? "");
+    return { name: mod.name, code: mod.code ?? mod.name, coefficient: minor ? 1 : 3, creditsMax: minor ? 3 : 6 };
+  });
+}
+
+export function buildStudentGrades(student, modules = PROGRES_MODULES) {
   const random = seededRandom(hashString(`PROGRES|${student.matricule}`));
   const ability = 8 + random() * 8;
 
-  return PROGRES_MODULES.map((module) => {
+  return modules.map((module) => {
     const noteTd = quarter(ability + (random() - 0.5) * 6);
     let noteExamen = quarter(ability + (random() - 0.5) * 8 - 0.5);
     let moyenne = round2(noteTd * 0.4 + noteExamen * 0.6);
@@ -78,13 +98,13 @@ export function buildStudentGrades(student) {
       credits: statut === "Admis" ? module.creditsMax : 0,
       session,
       statut,
-      semestre: "S5",
+      semestre: semesterOf(student.promo),
       anneeUniversitaire: "2025-2026",
       source: "PROGRES",
     };
   });
 }
 
-export function buildGrades(students) {
-  return students.flatMap((student) => buildStudentGrades(student));
+export function buildGrades(students, catalogue = []) {
+  return students.flatMap((student) => buildStudentGrades(student, progresModulesFor(student, catalogue)));
 }

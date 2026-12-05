@@ -76,6 +76,7 @@ Mot de passe unique : **`demo1234`**
 | A1 | `202331045892` | Étudiant — Licence 3 · Groupe 2 |
 | A1 | `202331045912` | Cherif Salima — étudiante endettée (dette de Licence 2 qui chevauche son EDT, RG-21) |
 | A1 | `202331047001` | Brahimi Rayan — Licence 3 Mathématiques (2e département) |
+| A1 | `202431048001` … `202431048016` | 16 étudiants de Licence 2 Informatique (Groupes 1 et 2), avec EDT, absences et relevé PROGRES |
 | A2 | `ENS-2026-01` | Dr. Amine Benali — Enseignant (aucun vœu soumis : rattrapages bloqués jusqu'à l'étape 1) |
 | A2 | `ENS-2026-09` | Dr. Nadia Khelifi — vœux en attente |
 | A2 | `ENS-2026-10` | Pr. Rachid Meziane — vœux en attente |

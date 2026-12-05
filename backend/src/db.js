@@ -44,6 +44,7 @@ export const COLLECTIONS = [
   "examSessions",
   "weeklyReports",
   "absenceNotices",
+  "suggestedEdts",
   "meta",
 ];
 

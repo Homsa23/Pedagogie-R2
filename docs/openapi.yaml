@@ -889,6 +889,58 @@ paths:
       responses:
         "200": { description: "{ published }" }
         "400": { description: Aucun brouillon }
+  /api/suggested-edts:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: EDT suggérés (A2 les siens, N1 son département, N2/N3 tous)
+      responses:
+        "200": { description: Propositions d'EDT }
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Proposer un EDT (A2) — notification au chef de département
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slots]
+              properties:
+                id: { type: string, description: "Identifiant client optionnel (sedt-…)" }
+                note: { type: string }
+                slots:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      promo: { type: string }
+                      group: { type: string }
+                      module: { type: string }
+                      type: { type: string, enum: [CM, TD, TP] }
+                      day: { type: string }
+                      slot: { type: string, example: "08:00" }
+                      preferredRoom: { type: string }
+      responses:
+        "201": { description: Proposition enregistrée }
+        "400": { description: Créneaux invalides }
+  /api/suggested-edts/{id}:
+    patch:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Réception, validation ou refus d'un EDT suggéré (N1 du département)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [received, feasible, conflict] }
+                n1Feedback: { type: string }
+                assignedRooms: { type: array, items: { type: string, nullable: true } }
+      responses:
+        "200": { description: Proposition mise à jour, enseignant notifié }
+        "403": { description: Autre département }
   /api/exclusions:
     get:
       tags: [Pédagogie (W3 / W4)]
