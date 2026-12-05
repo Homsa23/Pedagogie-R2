@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useAppData } from "./AppData";
 import {
-  BottomTabBar,
+  PortalLayout,
   useNotificationNavigation,
   Notice,
   PortalHeader,
@@ -516,11 +516,19 @@ export default function DeanDashboard({ user, onLogout }) {
         mobileMeta="Faculté"
         onGoHome={goDefault}
         onLogout={onLogout}
+        nav={{ tabs: DEAN_TABS, activeTab: activeTab, onSelect: setActiveTab }}
       />
 
-      <DeanInfoStrip user={user} pendingExclusions={pendingExclusions} />
-
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <PortalLayout
+        tabs={DEAN_TABS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        strip={
+          <>
+              <DeanInfoStrip user={user} pendingExclusions={pendingExclusions} />
+          </>
+        }
+      >
         {activeTab === "exclusions" && <DeanExclusionsTab />}
         {activeTab === "supervision" && (
           <>
@@ -532,13 +540,7 @@ export default function DeanDashboard({ user, onLogout }) {
         {activeTab === "profil" && (
           <DeanProfileTab user={user} onLogout={onLogout} />
         )}
-      </main>
-
-      <BottomTabBar
-        tabs={DEAN_TABS}
-        activeTab={activeTab}
-        onSelect={setActiveTab}
-      />
+      </PortalLayout>
     </div>
   );
 }

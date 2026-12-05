@@ -37,7 +37,7 @@ import {
   useAppData,
 } from "./AppData";
 import {
-  BottomTabBar,
+  PortalLayout,
   useNotificationNavigation,
   FALLBACK_TYPE_STYLE,
   Notice,
@@ -2482,17 +2482,25 @@ export default function DepartmentDashboard({ user, onLogout }) {
         mobileMeta={(user?.department ?? "Département Informatique").replace(/^Département (d')?/, "")}
         onGoHome={goDefault}
         onLogout={onLogout}
+        nav={{ tabs: DEPT_TABS, activeTab: activeTab, onSelect: setActiveTab }}
       />
 
-      <DepartmentInfoStrip
-        user={user}
-        pendingJustifs={pendingJustifs}
-        pendingMakeups={pendingMakeups}
-        pendingSuggested={pendingSuggested}
-        alertsCount={flaggedStudents.length}
-      />
-
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <PortalLayout
+        tabs={DEPT_TABS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        strip={
+          <>
+              <DepartmentInfoStrip
+                user={user}
+                pendingJustifs={pendingJustifs}
+                pendingMakeups={pendingMakeups}
+                pendingSuggested={pendingSuggested}
+                alertsCount={flaggedStudents.length}
+              />
+          </>
+        }
+      >
         {activeTab === "edt" && (
           <>
             <DepartmentEdtTab />
@@ -2507,13 +2515,7 @@ export default function DepartmentDashboard({ user, onLogout }) {
         {activeTab === "profil" && (
           <DepartmentProfileTab user={user} onLogout={onLogout} />
         )}
-      </main>
-
-      <BottomTabBar
-        tabs={DEPT_TABS}
-        activeTab={activeTab}
-        onSelect={setActiveTab}
-      />
+      </PortalLayout>
     </div>
   );
 }

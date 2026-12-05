@@ -44,7 +44,7 @@ import {
 import { weekStart } from "./analytics";
 import { TEACHING_WEEK_RANGE, TEACHING_WEEK_START } from "./AppData";
 import {
-  BottomTabBar,
+  PortalLayout,
   useNotificationNavigation,
   Notice,
   PortalHeader,
@@ -2411,48 +2411,56 @@ export default function Dashboard({ user, onLogout }) {
         mobileMeta="Semestre 1"
         onGoHome={() => setActiveTab("home")}
         onLogout={onLogout}
+        nav={{ tabs: TABS, activeTab: activeTab, onSelect: setActiveTab }}
       />
 
-      <section
-        aria-label="Informations étudiant"
-        className="border-b border-slate-200 bg-white"
+      <PortalLayout
+        tabs={TABS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        strip={
+          <>
+              <section
+                aria-label="Informations étudiant"
+                className="border-b border-slate-200 bg-white"
+              >
+                <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-night">
+                      <UserRound
+                        aria-hidden="true"
+                        className="h-4 w-4"
+                        strokeWidth={1.8}
+                      />
+                    </span>
+                    <p className="truncate text-sm font-semibold tracking-tight text-night sm:text-[15px]">
+                      {studentName}
+                    </p>
+                  </div>
+
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                      <GraduationCap
+                        aria-hidden="true"
+                        className="h-3 w-3 text-slate-500"
+                        strokeWidth={1.8}
+                      />
+                      {studentLevel}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                      <UserRound
+                        aria-hidden="true"
+                        className="h-3 w-3 text-slate-500"
+                        strokeWidth={1.8}
+                      />
+                      {studentGroup}
+                    </span>
+                  </div>
+                </div>
+              </section>
+          </>
+        }
       >
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-night">
-              <UserRound
-                aria-hidden="true"
-                className="h-4 w-4"
-                strokeWidth={1.8}
-              />
-            </span>
-            <p className="truncate text-sm font-semibold tracking-tight text-night sm:text-[15px]">
-              {studentName}
-            </p>
-          </div>
-
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-              <GraduationCap
-                aria-hidden="true"
-                className="h-3 w-3 text-slate-500"
-                strokeWidth={1.8}
-              />
-              {studentLevel}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-              <UserRound
-                aria-hidden="true"
-                className="h-3 w-3 text-slate-500"
-                strokeWidth={1.8}
-              />
-              {studentGroup}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
         {activeTab === "home" && (
           <HomeView
             student={student}
@@ -2587,13 +2595,7 @@ export default function Dashboard({ user, onLogout }) {
             }}
           />
         )}
-      </main>
-
-      <BottomTabBar
-        tabs={TABS}
-        activeTab={activeTab}
-        onSelect={setActiveTab}
-      />
+      </PortalLayout>
     </div>
   );
 }

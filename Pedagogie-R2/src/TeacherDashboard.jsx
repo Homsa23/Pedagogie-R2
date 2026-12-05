@@ -43,7 +43,7 @@ import {
   useAppData,
 } from "./AppData";
 import {
-  BottomTabBar,
+  PortalLayout,
   useNotificationNavigation,
   FALLBACK_TYPE_STYLE,
   Notice,
@@ -2752,11 +2752,19 @@ export default function TeacherDashboard({ user, onLogout }) {
         mobileMeta="Semestre 1"
         onGoHome={goHome}
         onLogout={onLogout}
+        nav={{ tabs: TEACHER_TABS, activeTab: activeTab, onSelect: setActiveTab }}
       />
 
-      <TeacherInfoStrip user={user} />
-
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <PortalLayout
+        tabs={TEACHER_TABS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        strip={
+          <>
+              <TeacherInfoStrip user={user} />
+          </>
+        }
+      >
         <div className={activeTab === "home" ? "" : "hidden"}>
           <TeacherTodayPlan
             todaySessions={todaySessions}
@@ -2806,13 +2814,7 @@ export default function TeacherDashboard({ user, onLogout }) {
         <div className={activeTab === "profil" ? "" : "hidden"}>
           <TeacherProfileTab user={user} onLogout={onLogout} />
         </div>
-      </main>
-
-      <BottomTabBar
-        tabs={TEACHER_TABS}
-        activeTab={activeTab}
-        onSelect={setActiveTab}
-      />
+      </PortalLayout>
     </div>
   );
 }

@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Bell,
   CheckCheck,
   CheckCircle2,
   LogOut,
+  Menu,
   UserRound,
+  X,
 } from "lucide-react";
 import { useAppData } from "./AppData";
 import { LanguageSwitcher, useLanguage } from "./i18n";
@@ -88,10 +90,13 @@ export function PortalHeader({
   mobileMeta,
   onGoHome,
   onLogout,
+  nav = null,
 }) {
   const { notifications, markNotificationsRead } = useAppData();
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef(null);
 
   const visibleNotifications = notifications.filter((item) => notificationVisibleTo(item, user));
 
@@ -113,8 +118,23 @@ export function PortalHeader({
 
   return (
     <header className="relative border-b border-slate-200 bg-white">
-      <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
+      <div className="w-full px-4 sm:px-6">
         <div className="flex h-16 items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+          {nav && (
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-expanded={menuOpen}
+              aria-controls="portal-nav-drawer"
+              aria-label="Ouvrir le menu"
+              title="Ouvrir le menu"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white md:hidden"
+            >
+              <Menu aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.8} />
+            </button>
+          )}
           <button
             type="button"
             onClick={onGoHome}
@@ -131,6 +151,7 @@ export function PortalHeader({
               </p>
             </div>
           </button>
+          </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LanguageSwitcher compact />
@@ -262,39 +283,18 @@ export function PortalHeader({
           )}
         </div>
       </div>
+      {nav && menuOpen && (
+        <MobileNavDrawer
+          {...nav}
+          onClose={() => {
+            setMenuOpen(false);
+            menuButtonRef.current?.focus();
+          }}
+        />
+      )}
     </header>
   );
 }
-
-const GRID_COLS = {
-  3: "grid-cols-3",
-  4: "grid-cols-4",
-  5: "grid-cols-5",
-  6: "grid-cols-6",
-  7: "grid-cols-7",
-};
-
-/* Classes complètes (non concaténées) pour que Tailwind les détecte. */
-const TAB_LAYOUT = {
-  // ≤ 5 onglets : grille sur mobile, ligne centrée dès 640 px.
-  standard: {
-    track: "sm:mx-auto sm:flex sm:w-fit sm:gap-1",
-    button:
-      "sm:flex-row sm:gap-2 sm:px-5 sm:py-2 sm:text-[13px] sm:tracking-normal",
-    label: "sm:[overflow-wrap:normal]",
-    shortOnly: "sm:hidden",
-    fullOnly: "hidden sm:inline",
-  },
-  // 6 onglets : grille pleine largeur jusqu'à 1024 px (libellés courts).
-  wide: {
-    track: "lg:mx-auto lg:flex lg:w-fit lg:gap-1",
-    button:
-      "sm:text-[11px] lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:text-[13px] lg:tracking-normal",
-    label: "lg:[overflow-wrap:normal]",
-    shortOnly: "lg:hidden",
-    fullOnly: "hidden lg:inline",
-  },
-};
 
 /**
  * Même règle de visibilité que le serveur (backend/src/helpers.js) :
@@ -332,78 +332,144 @@ export function useNotificationNavigation(tabIds, setActiveTab, aliases = {}) {
   }, [key, setActiveTab]);
 }
 
-export function BottomTabBar({ tabs, activeTab, onSelect }) {
-  const isCompact = tabs.length >= 5;
-  const isDense = tabs.length >= 7;
-  // 7 onglets à 360 px : libellé sur une ligne (jamais coupé au milieu d'un mot).
-  const wrap = isDense ? "truncate" : "[overflow-wrap:anywhere]";
-  const layout = tabs.length >= 6 ? TAB_LAYOUT.wide : TAB_LAYOUT.standard;
+/* ------------------------------------------------------------------------ */
+/*  Navigation du portail : barre latérale (≥ 768 px) ou tiroir (mobile)      */
+/* ------------------------------------------------------------------------ */
+
+/** Flèches haut/bas, Début/Fin : déplacent le focus entre les onglets. */
+function handleNavKeys(event) {
+  const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  const items = [...event.currentTarget.querySelectorAll("button[data-nav-item]")];
+  const index = items.indexOf(document.activeElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const next =
+    event.key === "Home" ? 0
+    : event.key === "End" ? items.length - 1
+    : event.key === "ArrowDown" ? (index + 1) % items.length
+    : (index - 1 + items.length) % items.length;
+  items[next].focus();
+}
+
+function NavList({ tabs, activeTab, onSelect, autoFocus = false }) {
+  const listRef = useRef(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const items = listRef.current?.querySelectorAll("button[data-nav-item]") ?? [];
+    ([...items].find((item) => item.getAttribute("aria-current") === "page") ?? items[0])?.focus();
+  }, [autoFocus]);
 
   return (
-    <nav
-      aria-label="Sections du portail"
-      className="fixed bottom-0 start-0 end-0 z-40 border-t border-slate-200 bg-white"
-    >
-      <div className="mx-auto w-full max-w-5xl px-2 py-2 sm:px-6">
-        <div
-          className={`grid rounded-xl border border-slate-200 bg-slate-50 p-1 ${layout.track} ${
-            isCompact ? "gap-0.5" : "gap-1"
-          } ${GRID_COLS[tabs.length] ?? "grid-cols-4"}`}
-        >
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            const hasShort = Boolean(tab.shortLabel) && tab.shortLabel !== tab.label;
+    <ul ref={listRef} onKeyDown={handleNavKeys} className="flex flex-col gap-1 p-3">
+      {tabs.map((tab) => {
+        const Icon = tab.icon;
+        const isActive = activeTab === tab.id;
+        return (
+          <li key={tab.id}>
+            <button
+              type="button"
+              data-nav-item
+              onClick={() => onSelect(tab.id)}
+              aria-current={isActive ? "page" : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
+                isActive ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50 hover:text-night"
+              }`}
+            >
+              <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+              <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelect(tab.id)}
-                aria-current={isActive ? "page" : undefined}
-                aria-label={hasShort ? tab.label : undefined}
-                title={tab.label}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-white ${layout.button} ${
-                  isDense
-                    ? "px-0 text-[9px] tracking-tighter"
-                    : isCompact
-                    ? "px-0.5 text-[10px] tracking-tight"
-                    : "px-2 text-[11px]"
-                } ${
-                  isActive
-                    ? "bg-brand text-white"
-                    : "text-slate-600 hover:bg-white hover:text-night"
-                }`}
-              >
-                <Icon
-                  aria-hidden="true"
-                  className="h-4 w-4"
-                  strokeWidth={1.8}
-                />
-                {hasShort ? (
-                  <>
-                    <span
-                      className={`max-w-full text-center ${wrap} ${layout.shortOnly}`}
-                    >
-                      {tab.shortLabel}
-                    </span>
-                    <span className={`text-center ${layout.fullOnly}`}>
-                      {tab.label}
-                    </span>
-                  </>
-                ) : (
-                  <span
-                    className={`max-w-full text-center ${wrap} ${layout.label}`}
-                  >
-                    {tab.label}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+/** Barre latérale fixe à gauche (à droite en arabe), à partir de 768 px. */
+export function SideNavBar({ tabs, activeTab, onSelect }) {
+  return (
+    <aside
+      aria-label="Sections du portail"
+      className="hidden w-60 shrink-0 border-e border-slate-200 bg-white md:sticky md:top-0 md:block md:h-[100dvh] md:overflow-y-auto"
+    >
+      <nav aria-label="Navigation">
+        <p className="px-6 pt-5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+          Navigation
+        </p>
+        <NavList tabs={tabs} activeTab={activeTab} onSelect={onSelect} />
+      </nav>
+    </aside>
+  );
+}
+
+/** Tiroir mobile (< 768 px) : fond cliquable, Échap et choix d'un onglet le ferment. */
+function MobileNavDrawer({ tabs, activeTab, onSelect, onClose }) {
+  useEffect(() => {
+    const onKey = (event) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+
+  return (
+    <div className="md:hidden">
+      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-40 bg-slate-900/30" />
+      <aside
+        id="portal-nav-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sections du portail"
+        className="fixed inset-y-0 start-0 z-50 flex w-64 max-w-[85vw] flex-col border-e border-slate-200 bg-white"
+      >
+        <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark />
+            <p className="truncate text-sm font-semibold text-night">Navigation</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer le menu"
+            title="Fermer le menu"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 hover:text-night focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.8} />
+          </button>
         </div>
+        <nav aria-label="Navigation" className="min-h-0 flex-1 overflow-y-auto">
+          <NavList
+            tabs={tabs}
+            activeTab={activeTab}
+            autoFocus
+            onSelect={(id) => {
+              onSelect(id);
+              onClose();
+            }}
+          />
+        </nav>
+      </aside>
+    </div>
+  );
+}
+
+/**
+ * Mise en page commune des tableaux de bord : barre latérale + colonne de
+ * contenu (bandeau d'informations puis contenu centré, max-w-5xl).
+ */
+export function PortalLayout({ tabs, activeTab, onSelect, strip = null, children }) {
+  return (
+    <div className="md:flex">
+      <SideNavBar tabs={tabs} activeTab={activeTab} onSelect={onSelect} />
+      <div className="min-w-0 flex-1">
+        {strip}
+        <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-10 sm:px-6 lg:pt-8">{children}</main>
       </div>
-    </nav>
+    </div>
   );
 }
 

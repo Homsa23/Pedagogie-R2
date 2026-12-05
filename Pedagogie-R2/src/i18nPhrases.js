@@ -248,6 +248,9 @@ export const PATTERNS = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
 
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+
 ];
 
 export const PHRASES = [
@@ -1404,4 +1407,9 @@ export const PHRASES = [
   ["Enregistrer les paramètres", "Save settings", "حفظ الإعدادات"],
   ["Enregistrement…", "Saving…", "جارٍ الحفظ…"],
   ["Paramètres P-00 enregistrés sur le serveur — seuils, compteurs et pondérations recalculés.", "P-00 settings saved on the server — thresholds, counters and weightings recalculated.", "تم حفظ إعدادات P-00 على الخادم — أُعيد حساب العتبات والعدادات والمعاملات."],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["Ouvrir le menu", "Open menu", "فتح القائمة"],
+  ["Fermer le menu", "Close menu", "إغلاق القائمة"],
+  ["Navigation", "Navigation", "التنقل"],
 ];

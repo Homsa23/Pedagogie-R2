@@ -14,7 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { TEACHERS, useAppData } from "./AppData";
-import { BottomTabBar, PortalHeader, secondaryButtonClasses, useNotificationNavigation } from "./PortalShared";
+import { PortalLayout, PortalHeader, secondaryButtonClasses, useNotificationNavigation } from "./PortalShared";
 import { SupervisionAnalytics } from "./ReportsPanels";
 import { MessagesTab } from "./Messaging";
 import { ProgresSummaryPanel } from "./ProgresGrades";
@@ -450,11 +450,19 @@ export default function RectorDashboard({ user, onLogout }) {
         mobileMeta="Supervision"
         onGoHome={goDefault}
         onLogout={onLogout}
+        nav={{ tabs: RECTOR_TABS, activeTab: activeTab, onSelect: setActiveTab }}
       />
 
-      <RectorInfoStrip user={user} counters={counters} />
-
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-24 sm:px-6 lg:pt-8">
+      <PortalLayout
+        tabs={RECTOR_TABS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        strip={
+          <>
+              <RectorInfoStrip user={user} counters={counters} />
+          </>
+        }
+      >
         {activeTab === "supervision" && (
           <>
             <RectorSupervisionTab user={user} />
@@ -463,9 +471,7 @@ export default function RectorDashboard({ user, onLogout }) {
         )}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && <RectorProfileTab user={user} onLogout={onLogout} />}
-      </main>
-
-      <BottomTabBar tabs={RECTOR_TABS} activeTab={activeTab} onSelect={setActiveTab} />
+      </PortalLayout>
     </div>
   );
 }
