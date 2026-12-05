@@ -20,6 +20,7 @@ import messagesRoutes from "./routes/messages.js";
 import wishesRoutes from "./routes/wishes.js";
 import reportsRoutes from "./routes/reports.js";
 import teacherAbsencesRoutes from "./routes/teacherAbsences.js";
+import settingsRoutes from "./routes/settings.js";
 import { runScheduledTasks } from "./scheduler.js";
 
 const PORT = Number(process.env.PORT || 8000);
@@ -130,6 +131,7 @@ export async function createApp() {
   app.use("/api", pedagogyRoutes);
   app.use("/api", wishesRoutes);
   app.use("/api", teacherAbsencesRoutes);
+  app.use("/api", settingsRoutes);
   app.use("/api", reportsRoutes);
   app.use("/api", notificationsRoutes);
   app.use("/api", progresRoutes);

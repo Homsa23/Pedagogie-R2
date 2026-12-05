@@ -15,6 +15,7 @@ import {
   weeklyTeacherReport,
   weightsFrom,
 } from "../analytics.js";
+import { getDepartmentSettings } from "../settings.js";
 
 /**
  * Rapport hebdomadaire d'activité et d'absences des enseignants (→ N1) et
@@ -46,24 +47,38 @@ export function computeWeeklyReport(week, user) {
   const sessions = sessionsFor(teachers).filter(
     (item) => user?.role !== "N1" || sameDepartment(departmentOfPromo(item.promo), user.department),
   );
+  const deptSettings =
+    user?.role === "N1" && user.department
+      ? getDepartmentSettings(user.department)
+      : null;
+  const weights = deptSettings
+    ? { pondTD: deptSettings.pondTD, pondTP: deptSettings.pondTP }
+    : weightsFrom(list("meta"));
   return weeklyTeacherReport({
     week,
     sessions,
     teachers,
     teacherAbsences: list("teacherAbsences"),
     makeups: list("makeups"),
-    weights: weightsFrom(list("meta")),
+    weights,
   });
 }
 
 export function computeTeacherLoad(user, { teacher = null, weeks = null } = {}) {
   const teachers = teachersInScope(user);
+  const deptSettings =
+    user?.role === "N1" && user.department
+      ? getDepartmentSettings(user.department)
+      : null;
+  const weights = deptSettings
+    ? { pondTD: deptSettings.pondTD, pondTP: deptSettings.pondTP }
+    : weightsFrom(list("meta"));
   return teacherLoad({
     sessions: sessionsFor(teachers),
     teachers,
     teacherAbsences: list("teacherAbsences"),
     makeups: list("makeups"),
-    weights: weightsFrom(list("meta")),
+    weights,
     weeks: Number(weeks) > 0 ? Number(weeks) : Number(metaValue("semesterWeeks", 14)),
     teacher,
   });
@@ -171,14 +186,16 @@ function departmentStats(department, weeks) {
   const sessions = list("sessions").filter((item) => inScope(item.promo));
   const absences = list("absences").filter((item) => inScope(item.promo));
   const teacherAbsences = list("teacherAbsences").filter((item) => inScope(item.promo));
-  const weights = weightsFrom(list("meta"));
+  const deptSettings = department ? getDepartmentSettings(department) : getDepartmentSettings();
+  const weights = { pondTD: deptSettings.pondTD, pondTP: deptSettings.pondTP };
   return {
     absence: absenceStats({
       absences,
       modules: list("modules"),
       students: filter("users", (item) => item.role === "A1" && inScope(item.promo)),
       sessions,
-      threshold: Number(metaValue("absenceThreshold", 5)),
+      threshold: deptSettings.absenceThreshold,
+      countCmAbsences: deptSettings.countCmAbsences,
       teacherAbsences,
       weights,
       weeks,

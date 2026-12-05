@@ -1092,6 +1092,211 @@ function DepartmentEdtTab() {
   );
 }
 
+function DepartmentSettingsPanel() {
+  const { deptSettings, updateDeptSettings } = useAppData();
+  const [threshold, setThreshold] = useState(deptSettings.absenceThreshold ?? 5);
+  const [countCm, setCountCm] = useState(Boolean(deptSettings.countCmAbsences));
+  const [pondTD, setPondTD] = useState(deptSettings.pondTD ?? 0.75);
+  const [pondTP, setPondTP] = useState(deptSettings.pondTP ?? 0.5);
+  const [referenceLoad, setReferenceLoad] = useState(deptSettings.referenceLoad ?? 9);
+  const [moduleFlags, setModuleFlags] = useState(() =>
+    Object.fromEntries(
+      (deptSettings.modules ?? []).map((m) => [m.id, m.countsAbsences !== false]),
+    ),
+  );
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    setThreshold(deptSettings.absenceThreshold ?? 5);
+    setCountCm(Boolean(deptSettings.countCmAbsences));
+    setPondTD(deptSettings.pondTD ?? 0.75);
+    setPondTP(deptSettings.pondTP ?? 0.5);
+    setReferenceLoad(deptSettings.referenceLoad ?? 9);
+    setModuleFlags(
+      Object.fromEntries(
+        (deptSettings.modules ?? []).map((m) => [m.id, m.countsAbsences !== false]),
+      ),
+    );
+  }, [deptSettings]);
+
+  async function handleSave(event) {
+    event.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    const res = await updateDeptSettings({
+      absenceThreshold: Number(threshold),
+      countCmAbsences: countCm,
+      pondTD: Number(pondTD),
+      pondTP: Number(pondTP),
+      referenceLoad: Number(referenceLoad),
+      modules: moduleFlags,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setFeedback({ tone: "error", text: res.error });
+      return;
+    }
+    setFeedback({
+      tone: "success",
+      text: "Paramètres P-00 enregistrés sur le serveur — seuils, compteurs et pondérations recalculés.",
+    });
+  }
+
+  const modules = deptSettings.modules ?? [];
+
+  return (
+    <form
+      onSubmit={handleSave}
+      className="mt-6 space-y-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+    >
+      <div>
+        <h2 className="text-base font-semibold text-night">
+          Paramétrage du département (P-00)
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">
+          {deptSettings.department} · Ces règles sont persistées côté serveur
+          (RG-11, RG-12, RG-15, RG-18) et recalculent immédiatement les alertes.
+        </p>
+      </div>
+
+      {feedback && <Notice tone={feedback.tone}>{feedback.text}</Notice>}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label htmlFor="p00-threshold" className={labelClasses}>
+            Seuil d'absences (RG-12)
+          </label>
+          <input
+            id="p00-threshold"
+            type="number"
+            min={1}
+            max={20}
+            step={1}
+            value={threshold}
+            onChange={(e) => setThreshold(e.target.value)}
+            className={inputClasses}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            5 par défaut · préavis au seuil, alerte au-delà.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="p00-pond-td" className={labelClasses}>
+            Pondération TD (RG-15)
+          </label>
+          <input
+            id="p00-pond-td"
+            type="number"
+            min={0.1}
+            max={5}
+            step={0.05}
+            value={pondTD}
+            onChange={(e) => setPondTD(e.target.value)}
+            className={inputClasses}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="p00-pond-tp" className={labelClasses}>
+            Pondération TP (RG-15)
+          </label>
+          <input
+            id="p00-pond-tp"
+            type="number"
+            min={0.1}
+            max={5}
+            step={0.05}
+            value={pondTP}
+            onChange={(e) => setPondTP(e.target.value)}
+            className={inputClasses}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="p00-ref-load" className={labelClasses}>
+            Charge de référence (h/sem.)
+          </label>
+          <input
+            id="p00-ref-load"
+            type="number"
+            min={1}
+            max={40}
+            step={0.5}
+            value={referenceLoad}
+            onChange={(e) => setReferenceLoad(e.target.value)}
+            className={inputClasses}
+          />
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-night">
+          <input
+            type="checkbox"
+            checked={countCm}
+            onChange={(e) => setCountCm(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-focus"
+          />
+          <span>
+            <span className="font-semibold">Compter les absences en CM (RG-11)</span>
+            <span className="mt-0.5 block text-xs text-slate-500">
+              Non cochée par défaut : seuls les TD et TP entrent dans le seuil
+              d'absentéisme.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div>
+        <p className={labelClasses}>Matières comptées dans le seuil (RG-11)</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {modules.map((mod) => (
+            <label
+              key={mod.id}
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-night hover:bg-slate-50"
+            >
+              <span className="min-w-0 truncate">
+                <span className="font-semibold">{mod.name}</span>
+                <span className="ms-1 text-[10px] text-slate-500">
+                  ({mod.promo})
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={moduleFlags[mod.id] !== false}
+                onChange={(e) =>
+                  setModuleFlags((curr) => ({
+                    ...curr,
+                    [mod.id]: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand focus:ring-focus"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+        <span className="text-[11px] text-slate-500">
+          {deptSettings.updatedBy
+            ? `Dernière modification : ${deptSettings.updatedBy}`
+            : "Valeurs enregistrées côté serveur"}
+        </span>
+        <button
+          type="submit"
+          disabled={saving}
+          className={primaryButtonClasses}
+        >
+          {saving ? "Enregistrement…" : "Enregistrer les paramètres"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function DepartmentSallesTab() {
   const {
     rooms,
@@ -1169,10 +1374,23 @@ function DepartmentSallesTab() {
           >
             Années & Groupes
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("parametres")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              subTab === "parametres"
+                ? "bg-brand text-white"
+                : "text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            Paramètres (P-00)
+          </button>
         </div>
       </div>
 
-      {subTab === "salles" ? (
+      {subTab === "parametres" ? (
+        <DepartmentSettingsPanel />
+      ) : subTab === "salles" ? (
         <section aria-labelledby="r13-list-title" className="mt-6">
           <h2 id="r13-list-title" className="text-base font-semibold text-night">
             Parc de salles R13 ({rooms.length})

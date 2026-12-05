@@ -9,6 +9,7 @@ import { dayOfIso, frShortDate, roomOccupancy, weekStart, weightsFrom } from "..
 import { endPdf, pdfHeader, pdfKpis, pdfParagraph, pdfSection, pdfTable, startPdf } from "../pdfLayout.js";
 import { computeStatsOverview, computeTeacherLoad, computeWeeklyReport } from "./reports.js";
 import { sortExams } from "./schedule.js";
+import { getDepartmentSettings } from "../settings.js";
 
 const router = express.Router();
 
@@ -187,7 +188,10 @@ router.get("/exports/teacher-load.pdf", requireAuth, requireRole("A2", "N1", "N2
     teacher = req.user.name;
   }
   const rows = computeTeacherLoad(req.user, { teacher, weeks: req.query.weeks });
-  const weights = weightsFrom(list("meta"));
+  const weights =
+    req.user.role === "N1" && req.user.department
+      ? getDepartmentSettings(req.user.department)
+      : weightsFrom(list("meta"));
   recordAudit({ req, action: "EXPORT_TEACHER_LOAD_PDF", target: teacher ?? "all", detail: `Export PDF du volume horaire (${teacher ?? "tous les enseignants"}).` });
 
   const doc = startPdf(res, "pui-r2-volume-horaire.pdf", { landscape: true });

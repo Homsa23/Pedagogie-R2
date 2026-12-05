@@ -375,10 +375,20 @@ export function absenceStats({
   students,
   sessions,
   threshold = 5,
+  countCmAbsences = false,
   teacherAbsences = [],
   weights = DEFAULT_WEIGHTS,
   weeks = 1,
 }) {
+  const isCountedForThreshold = (item) => {
+    const mod = modules.find((entry) => entry.name === item.module);
+    if (mod && mod.countsAbsences === false) return false;
+    if (!countCmAbsences) {
+      const type = item.type ?? sessions.find((s) => s.id === item.sessionId)?.type;
+      if (type === "CM") return false;
+    }
+    return true;
+  };
   const pairs = new Map();
   sessions
     .filter((item) => WEEK_DAYS.includes(item.day))
@@ -393,7 +403,9 @@ export function absenceStats({
         (item) => item.module === pair.module && item.group === pair.group && item.status !== "justifiee",
       );
       const perStudent = new Map();
-      unjustified.forEach((item) => perStudent.set(item.studentMatricule, (perStudent.get(item.studentMatricule) ?? 0) + 1));
+      unjustified
+        .filter(isCountedForThreshold)
+        .forEach((item) => perStudent.set(item.studentMatricule, (perStudent.get(item.studentMatricule) ?? 0) + 1));
       const avg = roster.length ? unjustified.length / roster.length : 0;
       return {
         module: pair.module,
@@ -432,12 +444,13 @@ export function absenceStats({
 
   return {
     threshold,
+    countCmAbsences,
     global: {
       rate: pct(totalUnjustified, exposure),
       unjustified: totalUnjustified,
       studentsAboveThreshold: new Set(
         absences
-          .filter((item) => item.status !== "justifiee")
+          .filter((item) => item.status !== "justifiee" && isCountedForThreshold(item))
           .map((item) => `${item.studentMatricule}::${item.module}`)
           .filter((key, _index, all) => all.filter((other) => other === key).length > threshold)
           .map((key) => key.split("::")[0]),

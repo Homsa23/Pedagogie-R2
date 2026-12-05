@@ -1,4 +1,8 @@
 import { OUT_OF_DEPARTMENT, departmentOfPromo, ownsPromo, ownsStudent, scopeByPromo } from "../scope.js";
+import {
+  absenceCountsForThreshold,
+  getDepartmentSettings,
+} from "../settings.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -75,17 +79,23 @@ function rosterForGroup(group) {
 /** RG-12 : seuil d'absences fixé par le chef de département, 5 par défaut. */
 export const DEFAULT_ABSENCE_THRESHOLD = 5;
 
-export function thresholdValue() {
+export function thresholdValue(promo = null) {
+  if (promo) {
+    return getDepartmentSettings(departmentOfPromo(promo)).absenceThreshold;
+  }
   const entry = find("meta", (item) => item.key === "absenceThreshold");
   const value = Number(entry?.value);
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_ABSENCE_THRESHOLD;
 }
 
-function unjustifiedCount(matricule, module) {
+function unjustifiedCount(matricule, module, promo = null) {
+  const settings = promo ? getDepartmentSettings(departmentOfPromo(promo)) : null;
+  const modules = list("modules");
+  const sessions = list("sessions");
   return filter(
     "absences",
     (item) => item.studentMatricule === matricule && item.module === module && item.status !== "justifiee",
-  ).length;
+  ).filter((item) => absenceCountsForThreshold(item, { settings, modules, sessions })).length;
 }
 
 const noticeOf = (matricule, module, kind) =>
@@ -96,9 +106,12 @@ const noticeOf = (matricule, module, kind) =>
  *  - à la dernière absence autorisée (= seuil) : préavis à l'étudiant, une seule fois par matière ;
  *  - au-delà (seuil + 1) : alerte au chef de département ET à l'étudiant.
  */
-function evaluateThreshold(student, module) {
-  const threshold = thresholdValue();
-  const count = unjustifiedCount(student.matricule, module);
+function evaluateThreshold(student, module, sessionType = null) {
+  if (!absenceCountsForThreshold({ module, promo: student.promo, type: sessionType })) {
+    return [];
+  }
+  const threshold = thresholdValue(student.promo);
+  const count = unjustifiedCount(student.matricule, module, student.promo);
   const events = [];
   if (count >= threshold && !noticeOf(student.matricule, module, "preavis")) {
     insert("absenceNotices", { matricule: student.matricule, module, kind: "preavis", count, createdAt: new Date().toISOString() });
@@ -131,9 +144,9 @@ function evaluateThreshold(student, module) {
 }
 
 /** RG-13 : un justificatif accepté recalcule l'alerte (l'étudiant repasse sous le seuil). */
-function rearmThreshold(matricule, module) {
-  const threshold = thresholdValue();
-  const count = unjustifiedCount(matricule, module);
+function rearmThreshold(matricule, module, promo = null) {
+  const threshold = thresholdValue(promo);
+  const count = unjustifiedCount(matricule, module, promo);
   const stale = list("absenceNotices").filter(
     (item) =>
       item.matricule === matricule &&
@@ -459,8 +472,8 @@ router.post(
       }),
     );
 
-    // RG-12 : préavis au seuil, alerte au-delà — seulement pour la matière de cette séance.
-    const notices = absentStudents.flatMap((student) => evaluateThreshold(student, session.module));
+    // RG-12 : préavis au seuil, alerte au-delà — seulement si la séance/matière est comptée (RG-11).
+    const notices = absentStudents.flatMap((student) => evaluateThreshold(student, session.module, session.type));
     const alerts = notices.filter((item) => item.kind === "alerte");
     const warnings = notices.filter((item) => item.kind === "preavis");
 
@@ -530,11 +543,18 @@ router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES),
     "absences",
     (item) => item.studentMatricule === req.params.matricule,
   );
-  const threshold = thresholdValue();
+  const dept = departmentOfPromo(student?.promo);
+  const deptSettings = getDepartmentSettings(dept);
+  const threshold = deptSettings.absenceThreshold;
+  const sessions = list("sessions");
   const stats = modules.map((mod) => {
     const moduleRecords = records.filter((item) => item.module === mod.name);
-    const unjustified = moduleRecords.filter(
+    const unjustifiedRecords = moduleRecords.filter(
       (item) => item.status !== "justifiee",
+    );
+    const unjustified = unjustifiedRecords.length;
+    const countedUnjustified = unjustifiedRecords.filter((item) =>
+      absenceCountsForThreshold(item, { settings: deptSettings, modules, sessions }),
     ).length;
     const justified = moduleRecords.filter(
       (item) => item.status === "justifiee",
@@ -545,15 +565,17 @@ router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES),
     );
     return {
       ...mod,
+      countsAbsences: mod.countsAbsences !== false,
       unjustified,
+      countedUnjustified,
       justified,
       rate,
-      // RG-12 : préavis au seuil, alerte au-delà.
-      atThreshold: unjustified === threshold,
-      overThreshold: unjustified > threshold,
+      // RG-12 : préavis au seuil, alerte au-delà (sur les absences comptées RG-11).
+      atThreshold: mod.countsAbsences !== false && countedUnjustified === threshold,
+      overThreshold: mod.countsAbsences !== false && countedUnjustified > threshold,
     };
   });
-  res.json({ threshold, stats });
+  res.json({ threshold, countCmAbsences: deptSettings.countCmAbsences, stats });
 });
 
 router.post(
@@ -653,7 +675,7 @@ router.post(
         reviewReason: reason,
       },
     });
-    if (decision === "accept") rearmThreshold(absence.studentMatricule, absence.module);
+    if (decision === "accept") rearmThreshold(absence.studentMatricule, absence.module, absence.promo);
     createNotification({
       targetRoles: ["A1"],
       targetMatricule: absence.studentMatricule,

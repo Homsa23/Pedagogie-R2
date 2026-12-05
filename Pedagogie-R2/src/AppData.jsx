@@ -890,6 +890,21 @@ export function AppDataProvider({ children }) {
   const [teacherAbsences, setTeacherAbsences] = useState(INITIAL_TEACHER_ABSENCES);
   const [exams, setExams] = useState(INITIAL_EXAMS);
   const [localWeeklyReports, setLocalWeeklyReports] = useState([]);
+  const [deptSettings, setDeptSettings] = useState(() => ({
+    department: "Département Informatique",
+    absenceThreshold: DEFAULT_ABSENCE_THRESHOLD,
+    countCmAbsences: false,
+    pondTD: 0.75,
+    pondTP: 0.5,
+    referenceLoad: 9,
+    modules: MODULES.map((m) => ({
+      id: m.id,
+      code: m.code,
+      name: m.name,
+      promo: m.promo,
+      countsAbsences: m.name !== "Communication professionnelle",
+    })),
+  }));
 
   // Les séances de l'EDT reviennent chaque semaine : à minuit, l'état des
   // appels du jour (QR, présences, clôtures) repart à zéro.
@@ -965,6 +980,16 @@ export function AppDataProvider({ children }) {
         if (active && Array.isArray(cancelled)) setTeacherAbsences(cancelled);
       } catch {
         /* hors ligne : on conserve les absences locales */
+      }
+      // P-00 : paramètres du département (seuil, CM, matières comptées, pondérations).
+      try {
+        const remoteSettings = await api.settings.get();
+        if (active && remoteSettings?.absenceThreshold) {
+          setDeptSettings(remoteSettings);
+          setAbsenceThreshold(remoteSettings.absenceThreshold);
+        }
+      } catch {
+        /* hors ligne : on conserve les paramètres locaux */
       }
     }
 
@@ -2941,31 +2966,86 @@ export function AppDataProvider({ children }) {
     return { ok: true, data: { published: drafts.length } };
   }
 
+  async function updateDeptSettings(patch) {
+    const result = await online(() => api.settings.update(patch));
+    if (result.ok && result.data) {
+      setDeptSettings(result.data);
+      if (result.data.absenceThreshold) {
+        setAbsenceThreshold(result.data.absenceThreshold);
+      }
+      try {
+        const notifs = await api.notifications.list();
+        if (Array.isArray(notifs)) setNotifications(notifs);
+      } catch {
+        /* ignore */
+      }
+      return result;
+    }
+    if (!result.offline) return result;
+    const nextModules = patch.modules
+      ? (deptSettings.modules ?? []).map((mod) =>
+          Object.prototype.hasOwnProperty.call(patch.modules, mod.id)
+            ? { ...mod, countsAbsences: Boolean(patch.modules[mod.id]) }
+            : Object.prototype.hasOwnProperty.call(patch.modules, mod.name)
+              ? { ...mod, countsAbsences: Boolean(patch.modules[mod.name]) }
+              : mod,
+        )
+      : deptSettings.modules;
+    const next = {
+      ...deptSettings,
+      ...patch,
+      modules: nextModules,
+    };
+    setDeptSettings(next);
+    if (next.absenceThreshold) setAbsenceThreshold(Number(next.absenceThreshold));
+    return { ok: true, data: next };
+  }
+
+  function isCountedForThreshold(record) {
+    const mod = (deptSettings.modules ?? []).find((item) => item.name === record.module);
+    if (mod && mod.countsAbsences === false) return false;
+    if (!deptSettings.countCmAbsences) {
+      const type = record.type ?? sessions.find((s) => s.id === record.sessionId)?.type;
+      if (type === "CM") return false;
+    }
+    return true;
+  }
+
   function getStudentModuleStats(studentMatricule) {
-    return MODULES.map((mod) => {
+    const catalog = deptSettings.modules?.length ? deptSettings.modules : MODULES;
+    return catalog.map((mod) => {
+      const modMeta = MODULES.find((m) => m.name === mod.name);
+      const totalSessions = mod.totalSessions ?? modMeta?.totalSessions ?? 15;
       const modRecords = absenceRecords.filter(
         (record) =>
           record.studentMatricule === studentMatricule &&
           record.module === mod.name,
       );
-      const unjustified = modRecords.filter(
+      const unjustifiedRecords = modRecords.filter(
         (record) => record.status !== "justifiee",
-      ).length;
+      );
+      const unjustified = unjustifiedRecords.length;
+      const countedUnjustified = unjustifiedRecords.filter(isCountedForThreshold).length;
       const justified = modRecords.filter(
         (record) => record.status === "justifiee",
       ).length;
       const rate = Math.min(
         100,
-        Math.round((unjustified / mod.totalSessions) * 100),
+        Math.round((unjustified / totalSessions) * 100),
       );
+      const countsAbsences = mod.countsAbsences !== false;
       return {
+        ...modMeta,
         ...mod,
+        totalSessions,
+        countsAbsences,
         unjustified,
+        countedUnjustified,
         justified,
         rate,
         // RG-12 (même règle que le serveur) : préavis au seuil, alerte au-delà.
-        atThreshold: unjustified === absenceThreshold,
-        overThreshold: unjustified > absenceThreshold,
+        atThreshold: countsAbsences && countedUnjustified === absenceThreshold,
+        overThreshold: countsAbsences && countedUnjustified > absenceThreshold,
       };
     });
   }
@@ -2977,6 +3057,7 @@ export function AppDataProvider({ children }) {
     const map = new Map();
     absenceRecords.forEach((record) => {
       if (record.status === "justifiee") return;
+      if (!isCountedForThreshold(record)) return;
       const key = `${record.studentMatricule}::${record.module}`;
       const prev = map.get(key);
       map.set(key, {
@@ -3004,6 +3085,8 @@ export function AppDataProvider({ children }) {
     absenceRecords,
     absenceThreshold,
     setAbsenceThreshold,
+    deptSettings,
+    updateDeptSettings,
     flaggedStudents,
     exclusions,
     announcements,

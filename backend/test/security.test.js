@@ -1555,17 +1555,17 @@ describe("11. Règles du CDC : fenêtre d'appel (RG-09), seuil (RG-12), conflits
     const algo = async () =>
       (await call("GET", `/api/absences/stats/${SADAOUI}`, { as: "studentG1" })).body.stats.find((row) => row.name === "Algorithmique");
     const closeOn = async (iso) => {
-      setClock(`${iso}T08:20:00`);
-      return call("POST", "/api/attendance/sessions/ses-1/close", { as: "teacher", body: { records: {} } });
+      setClock(`${iso}T09:50:00`); // ses-2 : Algorithmique TD Groupe 1 (09:30, teacher2)
+      return call("POST", "/api/attendance/sessions/ses-2/close", { as: "teacher2", body: { records: {} } });
     };
     const titles = async (alias) =>
       (await call("GET", "/api/notifications", { as: alias })).body.filter((item) => item.targetMatricule === SADAOUI).map((item) => item.title);
-    const base = (await algo()).unjustified;
-    // Compléter l'historique jusqu'à 4 absences non justifiées.
+    const base = (await algo()).countedUnjustified;
+    // Compléter l'historique compté (TD) jusqu'à 4 absences non justifiées.
     for (let i = base; i < 4; i += 1) {
-      insert("absences", { studentMatricule: SADAOUI, studentName: "Sadaoui Mohamed Chafik", group: "Groupe 1", promo: "Licence 3", module: "Algorithmique", sessionId: "ses-1", date: "hist", isoDate: `2026-10-0${i + 1}`, status: "non_justifiee" });
+      insert("absences", { studentMatricule: SADAOUI, studentName: "Sadaoui Mohamed Chafik", group: "Groupe 1", promo: "Licence 3", module: "Algorithmique", type: "TD", sessionId: "ses-2", date: "hist", isoDate: `2026-10-0${i + 1}`, status: "non_justifiee" });
     }
-    assert.equal((await algo()).unjustified, 4);
+    assert.equal((await algo()).countedUnjustified, 4);
 
     const fifth = await closeOn("2027-01-10");
     assert.ok(fifth.body.warnings.some((item) => item.studentMatricule === SADAOUI && item.count === 5));
@@ -1585,14 +1585,16 @@ describe("11. Règles du CDC : fenêtre d'appel (RG-09), seuil (RG-12), conflits
     assert.ok(!seventh.body.alerts.some((item) => item.studentMatricule === SADAOUI), "une seule alerte par dépassement");
     assert.equal((await titles("studentG1")).filter((t) => t === "Préavis : seuil d'absences atteint (Algorithmique)").length, 1, "préavis envoyé une seule fois");
 
-    // Deux justificatifs acceptés : 7 → 5, l'étudiant sort de la liste au-delà du seuil.
-    const pending = list("absences").filter((item) => item.studentMatricule === SADAOUI && item.module === "Algorithmique" && item.status === "non_justifiee").slice(0, 2);
+    // Deux justificatifs TD acceptés : 7 → 5 comptées, l'étudiant sort de la liste au-delà du seuil.
+    const pending = list("absences")
+      .filter((item) => item.studentMatricule === SADAOUI && item.module === "Algorithmique" && item.type !== "CM" && item.status === "non_justifiee")
+      .slice(0, 2);
     for (const absence of pending) {
       update("absences", absence.id, { status: "en_attente", justificatif: { name: "certificat.pdf" } });
       assert.equal((await call("POST", `/api/absences/${absence.id}/review`, { as: "n1", body: { decision: "accept" } })).status, 200);
     }
     stats = await algo();
-    assert.deepEqual([stats.unjustified, stats.overThreshold], [5, false]);
+    assert.deepEqual([stats.countedUnjustified, stats.overThreshold], [5, false]);
     // Réarmée : un nouveau dépassement alerte à nouveau le chef de département.
     const again = await closeOn("2027-01-31");
     assert.ok(again.body.alerts.some((item) => item.studentMatricule === SADAOUI && item.count === 6));
@@ -1721,5 +1723,90 @@ describe("12. Comptes de démo du CDC et isolement par département", () => {
     assert.ok(info.some((item) => item.title === title && item.targetMatricule === "202331045945"));
     assert.ok(!math.some((item) => item.title === title), "le chef de Mathématiques ne reçoit pas les alertes d'Informatique");
     assert.ok(!math.some((item) => item.title === "Absence enseignant déclarée" && /Algorithmique|Réseaux|Bases/.test(item.message)));
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("12. Paramètres P-00 côté serveur (RG-11, RG-12, RG-15, isolement)", () => {
+  test("RBAC et isolement par département sur /api/settings", async () => {
+    for (const alias of ["studentG1", "teacher", "n2", "n3"]) {
+      assert.equal(
+        (await call("PUT", "/api/settings", { as: alias, body: { absenceThreshold: 4 } })).status,
+        403,
+        alias,
+      );
+    }
+    assert.equal(
+      (await call("GET", "/api/settings?department=D%C3%A9partement%20Informatique", { as: "n1math" })).status,
+      403,
+    );
+    assert.equal(
+      (await call("PUT", "/api/settings", { as: "n1math", body: { department: "Département Informatique", absenceThreshold: 4 } })).status,
+      403,
+    );
+    assert.equal(
+      (await call("PUT", "/api/settings", { as: "n1math", body: { modules: { "mod-1": false } } })).status,
+      403,
+    );
+    assert.equal(
+      (await call("PUT", "/api/settings", { as: "n1", body: { absenceThreshold: 0 } })).status,
+      400,
+    );
+  });
+
+  test("RG-11 / RG-12 : case CM et matière non comptée recalculent compteurs, alertes et audit", async () => {
+    // Boudjema Yacine (7 absences en Communication professionnelle, non comptée) : pas au-delà du seuil.
+    const yacine = (await call("GET", "/api/absences/stats/202331045967", { as: "n1" })).body.stats.find(
+      (row) => row.name === "Communication professionnelle",
+    );
+    assert.deepEqual([yacine.countsAbsences, yacine.unjustified, yacine.countedUnjustified, yacine.overThreshold], [false, 7, 0, false]);
+
+    // Ouali Sarah (4 TD dont ses-18 clôturé en suite 3 + 3 CM en Réseaux) : 4 comptées avec countCmAbsences=false → pas d'alerte.
+    const sarahBefore = () =>
+      call("GET", "/api/absences/stats/202331045978", { as: "n1" }).then((r) =>
+        r.body.stats.find((row) => row.name === "Réseaux"),
+      );
+    const s1 = await sarahBefore();
+    assert.deepEqual([s1.unjustified, s1.countedUnjustified, s1.overThreshold], [7, 4, false]);
+
+    // N1 coche « compter les absences en CM » : Ouali Sarah passe à 7 > 5 et déclenche l'alerte.
+    const enableCm = await call("PUT", "/api/settings", {
+      as: "n1",
+      body: { countCmAbsences: true },
+    });
+    assert.equal(enableCm.status, 200);
+    assert.equal(enableCm.body.countCmAbsences, true);
+    assert.ok(enableCm.body.reconciled.newAlerts.some((a) => a.matricule === "202331045978" && a.count === 7));
+    assert.equal((await sarahBefore()).overThreshold, true);
+
+    // Décocher « compter les absences en CM » retire l'alerte et rétablit 3 comptées.
+    const disableCm = await call("PUT", "/api/settings", {
+      as: "n1",
+      body: { countCmAbsences: false },
+    });
+    assert.equal(disableCm.status, 200);
+    assert.equal((await sarahBefore()).overThreshold, false);
+
+    // Audit RG-16 enregistré avec avant / après.
+    const auditRes = await call("GET", "/api/audit?limit=10", { as: "n1" });
+    assert.ok(auditRes.body.some((entry) => entry.action === "SETTINGS_UPDATE"));
+  });
+
+  test("RG-15 : les pondérations TD/TP du département recalculent les heures pondérées", async () => {
+    const mathUpdate = await call("PUT", "/api/settings", {
+      as: "n1math",
+      body: { absenceThreshold: 4, pondTD: 1, pondTP: 0.75, referenceLoad: 12 },
+    });
+    assert.equal(mathUpdate.status, 200);
+    assert.equal(mathUpdate.body.absenceThreshold, 4);
+
+    // Le département Informatique conserve son propre seuil (5).
+    const info = await call("GET", "/api/settings", { as: "n1" });
+    assert.equal(info.body.absenceThreshold, 5);
+
+    const beforeStats = (await call("GET", "/api/stats/overview?weeks=1", { as: "n1" })).body.hours.totals.weightedHours;
+    await call("PUT", "/api/settings", { as: "n1", body: { pondTD: 1 } });
+    const afterStats = (await call("GET", "/api/stats/overview?weeks=1", { as: "n1" })).body.hours.totals.weightedHours;
+    assert.ok(afterStats > beforeStats, "l'augmentation de pondTD augmente les heures pondérées");
   });
 });

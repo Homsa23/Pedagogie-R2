@@ -487,6 +487,14 @@ export const api = {
   stats: {
     overview: () => request("/api/stats/overview"),
   },
+  settings: {
+    get: (department) =>
+      request(
+        `/api/settings${department ? `?department=${encodeURIComponent(department)}` : ""}`,
+      ),
+    update: (payload) =>
+      request("/api/settings", { method: "PUT", body: payload }),
+  },
   exams: {
     list: () => request("/api/exams"),
     create: (payload) => request("/api/exams", { method: "POST", body: payload }),

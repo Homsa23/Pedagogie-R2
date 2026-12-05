@@ -1386,4 +1386,22 @@ export const PHRASES = [
   ["Chef Dép. Maths (N1)", "Maths Dept. Head (N1)", "رئيس قسم الرياضيات (N1)"],
   ["Chef de Département • Mathématiques", "Head of Department • Mathematics", "رئيس القسم • الرياضيات"],
   ["Licence 2", "Licence 2", "ليسانس 2"],
+
+  /* ---------------- Paramétrage du département (P-00) ---------------- */
+  ["Paramètres (P-00)", "Settings (P-00)", "الإعدادات (P-00)"],
+  ["Paramétrage du département (P-00)", "Department settings (P-00)", "إعدادات القسم (P-00)"],
+  ["Ces règles sont persistées côté serveur (RG-11, RG-12, RG-15, RG-18) et recalculent immédiatement les alertes.", "These rules are stored on the server (RG-11, RG-12, RG-15, RG-18) and immediately recalculate alerts.", "تُحفظ هذه القواعد على الخادم (RG-11، RG-12، RG-15، RG-18) وتُعيد حساب التنبيهات فورًا."],
+  ["Seuil d'absences (RG-12)", "Absence threshold (RG-12)", "عتبة الغيابات (RG-12)"],
+  ["5 par défaut · préavis au seuil, alerte au-delà.", "5 by default · warning at threshold, alert above.", "5 افتراضيًا · إنذار عند العتبة وتنبيه عند تجاوزها."],
+  ["Pondération TD (RG-15)", "TD weighting (RG-15)", "معامل الأعمال الموجهة (RG-15)"],
+  ["Pondération TP (RG-15)", "TP weighting (RG-15)", "معامل الأعمال التطبيقية (RG-15)"],
+  ["Charge de référence (h/sem.)", "Reference load (h/wk)", "الحجم الساعي المرجعي (سا/أسبوع)"],
+  ["Compter les absences en CM (RG-11)", "Count lecture (CM) absences (RG-11)", "احتساب غيابات المحاضرات CM (RG-11)"],
+  ["Non cochée par défaut : seuls les TD et TP entrent dans le seuil d'absentéisme.", "Unchecked by default: only TD and TP count toward the absenteeism threshold.", "غير محددة افتراضيًا: تُحتسب حصص TD وTP فقط في عتبة الغياب."],
+  ["Matières comptées dans le seuil (RG-11)", "Modules counted in threshold (RG-11)", "المقاييس المحتسبة في العتبة (RG-11)"],
+  ["Dernière modification :", "Last updated by:", "آخر تعديل:"],
+  ["Valeurs enregistrées côté serveur", "Values stored on the server", "القيم محفوظة على الخادم"],
+  ["Enregistrer les paramètres", "Save settings", "حفظ الإعدادات"],
+  ["Enregistrement…", "Saving…", "جارٍ الحفظ…"],
+  ["Paramètres P-00 enregistrés sur le serveur — seuils, compteurs et pondérations recalculés.", "P-00 settings saved on the server — thresholds, counters and weightings recalculated.", "تم حفظ إعدادات P-00 على الخادم — أُعيد حساب العتبات والعدادات والمعاملات."],
 ];
