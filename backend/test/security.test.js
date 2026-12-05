@@ -14,7 +14,12 @@ process.env.PUI_DATA_DIR = path.join(TMP, "data");
 process.env.PUI_UPLOAD_DIR = path.join(TMP, "uploads");
 process.env.PUI_NO_LISTEN = "1";
 process.env.FIREBASE_PROJECT_ID = "";
-process.env.DATABASE_URL = ""; // jamais la base Supabase réelle pendant les tests
+// jamais la base Supabase réelle pendant les tests
+process.env.DATABASE_URL = "";
+process.env.SUPABASE_URL = "";
+process.env.NEXT_PUBLIC_SUPABASE_URL = "";
+process.env.SUPABASE_SECRET_KEY = "";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "";
 
 const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");

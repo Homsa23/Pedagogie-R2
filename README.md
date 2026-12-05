@@ -134,6 +134,10 @@ Jeu de démonstration du CDC (§7), ajouté automatiquement au démarrage, y com
    ```
    DATABASE_URL=postgresql://postgres.<ref>:<mot-de-passe>@aws-0-<region>.pooler.supabase.com:5432/postgres
    ```
+   Variante sans mot de passe de base : `SUPABASE_URL` + `SUPABASE_SECRET_KEY`
+   (clé `sb_secret_…`, *Project Settings → API Keys* ; jamais la clé
+   publishable) — exécuter alors une fois `backend/supabase/schema.sql` dans le
+   *SQL Editor*.
    Au démarrage, le backend crée la table `pui_documents` (RLS activé : pas
    d'accès via l'API publique Supabase) et, si elle est vide, y importe
    `backend/data/db.json`. Les tests automatisés n'utilisent jamais cette base.
