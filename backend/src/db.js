@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  connectSupabase,
+  databaseLabel,
+  flushSupabase,
+  persistSupabase,
+  supabaseConfigured,
+} from "./supabase.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Surchargeables (tests automatisés : base et fichiers isolés dans un dossier temporaire).
@@ -106,8 +113,32 @@ async function loadFirestore() {
   }
 }
 
+/** Supabase (PostgreSQL) : prioritaire si DATABASE_URL est défini. */
+async function loadSupabase() {
+  if (!supabaseConfigured()) return false;
+  try {
+    const { data, empty } = await connectSupabase(COLLECTIONS);
+    store.mode = "supabase";
+    if (empty && loadJson()) {
+      // Première connexion : on reprend les données locales existantes (db.json).
+      for (const name of COLLECTIONS) persistSupabase(name, store.data[name]);
+      await flushSupabase();
+      console.log(`[db] Supabase connecté (${databaseLabel()}) — données de ${DB_FILE} importées.`);
+    } else {
+      for (const name of COLLECTIONS) store.data[name] = data[name];
+      console.log(`[db] Supabase connecté (${databaseLabel()}).`);
+    }
+    return true;
+  } catch (error) {
+    console.warn("[db] Supabase indisponible, bascule sur le stockage JSON local :", error.message);
+    store.mode = "json";
+    return false;
+  }
+}
+
 export async function initStore() {
   ensureDirs();
+  if (await loadSupabase()) return store;
   const useFirestore = await loadFirestore();
   if (!useFirestore) {
     const loaded = loadJson();
@@ -138,6 +169,10 @@ async function persistFirestore(name) {
 }
 
 export function persist(name) {
+  if (store.mode === "supabase") {
+    persistSupabase(name, store.data[name] ?? []);
+    return;
+  }
   if (firestore) {
     persistFirestore(name).catch((error) =>
       console.warn(`[db] Écriture Firestore impossible (${name}) :`, error.message),
@@ -147,8 +182,9 @@ export function persist(name) {
   writeJson();
 }
 
-export function flush() {
+export async function flush() {
   if (store.mode === "json") writeJson();
+  if (store.mode === "supabase") await flushSupabase();
 }
 
 export function list(name) {

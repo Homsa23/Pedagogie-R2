@@ -14,6 +14,7 @@ process.env.PUI_DATA_DIR = path.join(TMP, "data");
 process.env.PUI_UPLOAD_DIR = path.join(TMP, "uploads");
 process.env.PUI_NO_LISTEN = "1";
 process.env.FIREBASE_PROJECT_ID = "";
+process.env.DATABASE_URL = ""; // jamais la base Supabase réelle pendant les tests
 
 const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");

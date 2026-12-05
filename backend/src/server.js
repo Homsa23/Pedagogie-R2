@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { initStore, store } from "./db.js";
+import { flush, initStore, store } from "./db.js";
 import { ensureSeedExtensions, seedIfEmpty } from "./seed.js";
 import { verifyToken } from "./auth.js";
 import { mountSwagger } from "./swagger.js";
@@ -184,6 +184,12 @@ async function start() {
     console.log("  Comptes démo  demo1234 (202331045891, ENS-2026-01, ...)");
     console.log("");
   });
+  // Arrêt propre : les écritures Supabase en cours sont terminées avant de quitter.
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => {
+      flush().finally(() => process.exit(0));
+    });
+  }
 }
 
 // Démarrage automatique sauf import par la suite de tests (node --test).

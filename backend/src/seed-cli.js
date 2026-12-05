@@ -15,7 +15,7 @@ if (reset) {
 } else {
   created = seedIfEmpty();
 }
-flush();
+await flush();
 console.log(
   created
     ? `[seed] Base ${reset ? "réinitialisée" : "amorcée"} : ${list("users").length} comptes, ${list("sessions").length} séances, ${list("rooms").length} salles.`
