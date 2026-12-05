@@ -307,6 +307,16 @@ export const PATTERNS = [
   ["Dimanche au jeudi, {} – {} (sans pause déjeuner).", "Sunday to Thursday, {0} – {1} (no lunch break).", "من الأحد إلى الخميس، {0} – {1} (بدون استراحة غداء)."],
   ["Vue hebdomadaire — Dimanche au jeudi, {} – {} (pause {} – {}).", "Weekly view — Sunday to Thursday, {0} – {1} (break {2} – {3}).", "العرض الأسبوعي — من الأحد إلى الخميس، {0} – {1} (استراحة {2} – {3})."],
   ["Vue hebdomadaire — Dimanche au jeudi, {} – {} (sans pause déjeuner).", "Weekly view — Sunday to Thursday, {0} – {1} (no lunch break).", "العرض الأسبوعي — من الأحد إلى الخميس، {0} – {1} (بدون استراحة غداء)."],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+  ["Chef de département : {}", "Head of department: {0}", "رئيس القسم: {0}"],
+  ["{} / {} modules couverts", "{0} / {1} modules covered", "{0} / {1} مقياس مغطى"],
+  ["{} enseignant(s) manquant(s)", "{0} missing teacher(s)", "{0} أستاذ ناقص"],
+  ["Attribué (M0) : {}", "Assigned (M0): {0}", "مُسند (M0): {0}"],
+  ["À l'EDT : {}", "In the timetable: {0}", "في الجدول: {0}"],
+  ["Assuré par {}", "Taught by {0}", "يدرّسه {0}"],
+  ["Modules sans enseignant — {}", "Modules without a teacher — {0}", "مقاييس بدون أستاذ — {0}"],
+  ["Rapport hebdomadaire — {}", "Weekly report — {0}", "التقرير الأسبوعي — {0}"],
 ];
 
 export const PHRASES = [
@@ -1549,4 +1559,22 @@ export const PHRASES = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
   ["Sélectionnez un niveau pour préparer, vérifier et publier son emploi du temps.", "Select a level to prepare, check and publish its timetable.", "اختر مستوى لإعداد جدوله الزمني والتحقق منه ونشره."],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["Couverture par département et promo", "Coverage by department and year", "التغطية حسب القسم والدفعة"],
+  ["Départements · Promos · Modules & Enseignants manquants", "Departments · Years · Modules & Missing teachers", "الأقسام · الدفعات · المقاييس والأساتذة الناقصون"],
+  ["Un module est couvert s'il a un enseignant attribué (M0) ou programmé à l'emploi du temps. Vue en lecture seule.", "A module is covered when it has a teacher assigned (M0) or scheduled in the timetable. Read-only view.", "يكون المقياس مغطى إذا كان له أستاذ مُسند (M0) أو مبرمج في الجدول الزمني. عرض للاطلاع فقط."],
+  ["Modules couverts", "Covered modules", "المقاييس المغطاة"],
+  ["Modules sans enseignant", "Modules without a teacher", "مقاييس بدون أستاذ"],
+  ["Filtrer par département", "Filter by department", "تصفية حسب القسم"],
+  ["Tous les départements", "All departments", "كل الأقسام"],
+  ["Afficher uniquement les modules sans enseignant", "Show only modules without a teacher", "عرض المقاييس بدون أستاذ فقط"],
+  ["Chef de département non renseigné", "Head of department not set", "رئيس القسم غير محدد"],
+  ["Contacter le chef de département", "Contact the head of department", "مراسلة رئيس القسم"],
+  ["Aucun module sans enseignant dans ce département.", "No module without a teacher in this department.", "لا يوجد مقياس بدون أستاذ في هذا القسم."],
+  ["Enseignant manquant", "Missing teacher", "أستاذ ناقص"],
+  ["En attente d'envoi par le chef de département", "Awaiting sending by the head of department", "في انتظار الإرسال من رئيس القسم"],
+  ["Note du chef de département :", "Head of department's note:", "ملاحظة رئيس القسم:"],
+  ["PDF du département", "Department PDF", "PDF القسم"],
+  ["Transmis par le chef de département", "Forwarded by the head of department", "أرسله رئيس القسم"],
 ];

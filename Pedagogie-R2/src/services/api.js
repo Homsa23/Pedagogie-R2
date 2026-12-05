@@ -282,6 +282,9 @@ export const api = {
     addGroup: (id, group) =>
       request(`/api/levels/${id}/groups`, { method: "POST", body: { group } }),
   },
+  faculty: {
+    coverage: () => request("/api/faculty/coverage"),
+  },
   rooms: {
     list: () => request("/api/rooms"),
     availability: ({ day, slot, exclude, date } = {}) => {
@@ -484,8 +487,11 @@ export const api = {
       download("/api/exports/rooms-occupancy.pdf", "pui-r2-salles-occupation.pdf"),
     teacherLoadPdf: (params = "") =>
       download(`/api/exports/teacher-load.pdf${params}`, "pui-r2-volume-horaire.pdf"),
-    weeklyReportPdf: (week) =>
-      download(`/api/exports/weekly-report.pdf?week=${encodeURIComponent(week)}`, `pui-r2-rapport-hebdo-${week}.pdf`),
+    weeklyReportPdf: (week, department = null) =>
+      download(
+        `/api/exports/weekly-report.pdf?week=${encodeURIComponent(week)}${department ? `&department=${encodeURIComponent(department)}` : ""}`,
+        `pui-r2-rapport-hebdo-${week}${department ? `-${department.replace(/^Département /, "").toLowerCase()}` : ""}.pdf`,
+      ),
     statsPdf: () => download("/api/exports/stats.pdf", "pui-r2-statistiques.pdf"),
     statsCsv: () => download("/api/exports/stats.csv", "pui-r2-statistiques.csv"),
   },

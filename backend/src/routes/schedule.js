@@ -84,10 +84,11 @@ function notifySessionChange(kind, before, after, reason) {
     update: `Séance modifiée — ${ref.module}`,
     delete: `Séance annulée — ${ref.module}`,
   };
+  // Construits à la demande : « before » est nul pour une création, « after » pour une suppression.
   const messages = {
-    create: `${ref.module} (${ref.type} · ${ref.group}) ajoutée le ${where(ref)}. Motif : ${reason}`,
-    update: `${ref.module} (${ref.type} · ${ref.group}) : ${where(before)} → ${where(after)}. Motif : ${reason}`,
-    delete: `${ref.module} (${ref.type} · ${ref.group}) du ${where(ref)} est annulée. Motif : ${reason}`,
+    create: () => `${ref.module} (${ref.type} · ${ref.group}) ajoutée le ${where(ref)}. Motif : ${reason}`,
+    update: () => `${ref.module} (${ref.type} · ${ref.group}) : ${where(before)} → ${where(after)}. Motif : ${reason}`,
+    delete: () => `${ref.module} (${ref.type} · ${ref.group}) du ${where(ref)} est annulée. Motif : ${reason}`,
   };
   createNotification({
     targetRoles: ["A1"],
@@ -96,7 +97,7 @@ function notifySessionChange(kind, before, after, reason) {
     targetTab: "edt",
     targetId: ref.id,
     title: titles[kind],
-    message: messages[kind],
+    message: messages[kind](),
   });
   const teachers = new Set([before?.teacher, after?.teacher].filter(Boolean));
   teachers.forEach((name) => {
@@ -108,7 +109,7 @@ function notifySessionChange(kind, before, after, reason) {
       targetTab: "edt",
       targetId: ref.id,
       title: titles[kind],
-      message: messages[kind],
+      message: messages[kind](),
     });
   });
 }

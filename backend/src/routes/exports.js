@@ -261,7 +261,9 @@ router.get("/exports/weekly-report.pdf", requireAuth, requireRole("A2", "N1", "N
   let scopeLabel;
   let report;
   if (req.user.role === "N2" || req.user.role === "N3") {
-    const forwards = forwardsFor(week);
+    // Option : un seul département (?department=…), sinon tous les rapports transmis.
+    const only = req.query.department ? String(req.query.department) : null;
+    const forwards = forwardsFor(week).filter((item) => !only || item.department === only);
     teachers = forwards.flatMap((item) => item.teachers);
     report = { label: weekLabel(week) };
     scopeLabel = forwards.length > 0

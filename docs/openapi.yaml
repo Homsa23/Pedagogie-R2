@@ -824,6 +824,18 @@ paths:
       deprecated: true
       responses:
         "403": { description: Toujours refusé (utiliser /submit puis /forward) }
+  /api/faculty/coverage:
+    get:
+      tags: [Rapports & statistiques]
+      summary: Couverture enseignante départements → promos → modules (N2 / N3)
+      description: |
+        Pour chaque département, chacune de ses promos (`levels`) et chaque module de la promo (collection `modules` + `level.modules`) :
+        `assignedTeacher` (attribution M0, `moduleAssignments`), `scheduledTeachers` (enseignants des séances EDT de la promo),
+        `missingTeacher` = ni l'un ni l'autre (`status` missing | assigned). Totaux par promo (`totalModules`, `coveredCount`, `missingCount`),
+        par département (+ `totalPromos`, `head` { name, matricule }) et pour la faculté (`totals`).
+      responses:
+        "200": { description: "{ departments: [{ department, head, totalPromos, totalModules, coveredCount, missingCount, promos: [{ promo, totalModules, coveredCount, missingCount, modules: [{ code, name, types, assignedTeacher, scheduledTeachers, missingTeacher, status }] }] }], totals }" }
+        "403": { description: A1, A2, N1 }
   /api/stats/overview:
     get:
       tags: [Rapports & statistiques]
@@ -1331,9 +1343,10 @@ paths:
   /api/exports/weekly-report.pdf:
     get:
       tags: [Exports]
-      summary: Rapport hebdomadaire en PDF (snapshot envoyé si disponible ; A2 sa ligne)
+      summary: Rapport hebdomadaire en PDF (A2 sa ligne ; N1 son département ; N2/N3 les rapports transmis)
       parameters:
         - { in: query, name: week, schema: { type: string, format: date } }
+        - { in: query, name: department, schema: { type: string }, description: "N2 / N3 : un seul département transmis" }
       responses:
         "200":
           description: PDF (en-tête UBMA, tableaux vectoriels)

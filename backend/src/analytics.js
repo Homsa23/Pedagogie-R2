@@ -709,3 +709,79 @@ export function canonicalSlotId(value, slots) {
   if (byStart) return byStart.id;
   return SLOT_IDS.includes(raw) ? raw : null;
 }
+
+/* ------------- Couverture enseignante : départements → promos → modules ------------- */
+const DEFAULT_COVERAGE_DEPARTMENT = "Département Informatique";
+const PROMO_ORDER = ["Licence 1", "Licence 2", "Licence 3", "Master 1", "Master 2"];
+const promoRank = (name) => {
+  const index = PROMO_ORDER.findIndex((item) => String(name).startsWith(item));
+  return index < 0 ? PROMO_ORDER.length : index;
+};
+
+/**
+ * Vue doyen (N2) / recteur (N3) : chaque département, chacune de ses promos,
+ * chaque module de la promo, avec l'enseignant attribué (M0, `moduleAssignments`)
+ * et les enseignants programmés à l'EDT (`sessions`). Un module sans l'un ni
+ * l'autre est marqué `missingTeacher: true` (« Enseignant manquant »).
+ */
+export function facultyCoverage({ departments = [], levels = [], modules = [], assignments = [], sessions = [], heads = {} }) {
+  const departmentOf = (level) => level.department ?? DEFAULT_COVERAGE_DEPARTMENT;
+  const names = [...new Set([...departments, ...levels.map(departmentOf)])];
+  const result = names.map((department) => {
+    const promos = levels
+      .filter((level) => departmentOf(level) === department)
+      .sort((a, b) => promoRank(a.name) - promoRank(b.name) || a.name.localeCompare(b.name, "fr"))
+      .map((level) => {
+        const moduleNames = [
+          ...new Set([...modules.filter((mod) => mod.promo === level.name).map((mod) => mod.name), ...(level.modules ?? [])]),
+        ];
+        const promoSessions = sessions.filter((item) => item.promo === level.name);
+        const rows = moduleNames.map((name) => {
+          const catalogue = modules.find((mod) => mod.name === name && mod.promo === level.name) ?? modules.find((mod) => mod.name === name) ?? null;
+          const own = promoSessions.filter((item) => item.module === name);
+          const assignment = assignments.find((item) => item.moduleName === name && item.teacherName) ?? null;
+          const scheduledTeachers = [...new Set(own.map((item) => item.teacher).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+          const types = catalogue?.types?.length ? catalogue.types : [...new Set(own.map((item) => item.type).filter(Boolean))];
+          const missingTeacher = !assignment && scheduledTeachers.length === 0;
+          return {
+            moduleId: catalogue?.id ?? null,
+            code: catalogue?.code ?? null,
+            name,
+            types: ["CM", "TD", "TP"].filter((type) => types.includes(type)),
+            assignedTeacher: assignment?.teacherName ?? null,
+            assignedTeacherMatricule: assignment?.teacherMatricule ?? null,
+            scheduledTeachers,
+            sessions: own.length,
+            missingTeacher,
+            status: missingTeacher ? "missing" : "assigned",
+          };
+        });
+        const missingCount = rows.filter((row) => row.missingTeacher).length;
+        return {
+          promo: level.name,
+          levelId: level.id ?? null,
+          totalModules: rows.length,
+          coveredCount: rows.length - missingCount,
+          missingCount,
+          modules: rows,
+        };
+      });
+    const totalModules = promos.reduce((sum, promo) => sum + promo.totalModules, 0);
+    const missingCount = promos.reduce((sum, promo) => sum + promo.missingCount, 0);
+    return {
+      department,
+      head: heads[department] ?? null,
+      totalPromos: promos.length,
+      totalModules,
+      coveredCount: totalModules - missingCount,
+      missingCount,
+      promos,
+    };
+  });
+  const totalModules = result.reduce((sum, dep) => sum + dep.totalModules, 0);
+  const missingCount = result.reduce((sum, dep) => sum + dep.missingCount, 0);
+  return {
+    departments: result,
+    totals: { departments: result.length, totalModules, coveredCount: totalModules - missingCount, missingCount },
+  };
+}

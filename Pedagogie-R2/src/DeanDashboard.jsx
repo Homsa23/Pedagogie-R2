@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Building2,
@@ -28,7 +28,7 @@ import {
 import { api } from "./services/api";
 import { MessagesTab } from "./Messaging";
 import AuditJournal from "./AuditJournal";
-import { ModulesByYearSection, WishSupervisionSummary } from "./WishesPanels";
+import { WishSupervisionSummary } from "./WishesPanels";
 import { SupervisionAnalytics } from "./ReportsPanels";
 
 const DEAN_TABS = [
@@ -467,7 +467,186 @@ function DeanExclusionsTab() {
   );
 }
 
-function DeanSupervisionTab() {
+/* Doyen (N2) : départements → promos → modules, enseignants manquants (lecture seule). */
+const RED_PILL = "bg-[#FEE2E2] text-[#991B1B]";
+const GREEN_PILL = "bg-[#DCFCE7] text-[#166534]";
+const coveragePill = "inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold";
+
+function FacultyCoverageSection({ onContactHead }) {
+  const { loadFacultyCoverage, sessions, moduleAssignments } = useAppData();
+  const [coverage, setCoverage] = useState(null);
+  const [error, setError] = useState(null);
+  const [department, setDepartment] = useState("all");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    loadFacultyCoverage().then((result) => {
+      if (!alive) return;
+      if (result.ok) {
+        setCoverage(result.data);
+        setError(null);
+      } else {
+        setError(result.error);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions.length, moduleAssignments.length]);
+
+  const departments = coverage?.departments ?? [];
+  const shown = departments.filter((dep) => department === "all" || dep.department === department);
+
+  return (
+    <section aria-labelledby="coverage-title" className="mt-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">Couverture par département et promo</p>
+      <h2 id="coverage-title" className="mt-1 text-base font-semibold text-night">
+        Départements · Promos · Modules & Enseignants manquants
+      </h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Un module est couvert s'il a un enseignant attribué (M0) ou programmé à l'emploi du temps. Vue en lecture seule.
+      </p>
+
+      {error && (
+        <div className="mt-3">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
+
+      {coverage && (
+        <>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ["Départements", coverage.totals.departments],
+              ["Modules", coverage.totals.totalModules],
+              ["Modules couverts", coverage.totals.coveredCount],
+              ["Modules sans enseignant", coverage.totals.missingCount],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</p>
+                <p className={`mt-0.5 text-lg font-semibold ${label === "Modules sans enseignant" && value > 0 ? "text-[#991B1B]" : "text-night"}`}>{value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div role="group" aria-label="Filtrer par département" className="flex flex-wrap gap-1.5">
+              {[{ department: "all", label: "Tous les départements" }, ...departments.map((dep) => ({ department: dep.department, label: dep.department }))].map((item) => (
+                <button
+                  key={item.department}
+                  type="button"
+                  aria-pressed={department === item.department}
+                  onClick={() => setDepartment(item.department)}
+                  className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                    department === item.department ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600 hover:border-brand hover:text-brand"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyMissing}
+                onChange={(event) => setOnlyMissing(event.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-focus"
+              />
+              Afficher uniquement les modules sans enseignant
+            </label>
+          </div>
+
+          <div className="mt-4 space-y-4">
+            {shown.map((dep) => {
+              const promos = dep.promos
+                .map((promo) => ({ ...promo, visible: onlyMissing ? promo.modules.filter((mod) => mod.missingTeacher) : promo.modules }))
+                .filter((promo) => !onlyMissing || promo.visible.length > 0);
+              return (
+                <article key={dep.department} className="rounded-lg border border-slate-200 p-3 sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-night">{dep.department}</h3>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {dep.head?.name ? `Chef de département : ${dep.head.name}` : "Chef de département non renseigné"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`${coveragePill} bg-slate-100 text-slate-700`}>{`${dep.coveredCount} / ${dep.totalModules} modules couverts`}</span>
+                      {dep.missingCount > 0 ? (
+                        <span className={`${coveragePill} ${RED_PILL}`}>{`${dep.missingCount} enseignant(s) manquant(s)`}</span>
+                      ) : (
+                        <span className={`${coveragePill} ${GREEN_PILL}`}>Complet</span>
+                      )}
+                    </div>
+                  </div>
+                  {dep.missingCount > 0 && dep.head?.matricule && onContactHead && (
+                    <button
+                      type="button"
+                      onClick={() => onContactHead(dep)}
+                      className={`${secondaryButtonClasses} mt-3`}
+                    >
+                      <Mail aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+                      Contacter le chef de département
+                    </button>
+                  )}
+
+                  <div className="mt-3 space-y-2">
+                    {promos.length === 0 && <p className="text-xs text-slate-500">Aucun module sans enseignant dans ce département.</p>}
+                    {promos.map((promo) => (
+                      <details key={promo.promo} open={promo.missingCount > 0 || onlyMissing} className="rounded-lg border border-slate-200 bg-slate-50">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2">
+                          <span className="text-[13px] font-semibold text-night">{promo.promo}</span>
+                          <span className={`${coveragePill} ${promo.missingCount > 0 ? RED_PILL : GREEN_PILL}`}>
+                            {`${promo.coveredCount} / ${promo.totalModules}`}
+                          </span>
+                        </summary>
+                        <ul className="space-y-1.5 border-t border-slate-200 bg-white p-2">
+                          {promo.visible.map((mod) => {
+                            const teachers = [...new Set([mod.assignedTeacher, ...mod.scheduledTeachers].filter(Boolean))];
+                            return (
+                              <li key={mod.name} className="flex flex-col gap-1.5 rounded-md border border-slate-200 px-2.5 py-2 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0">
+                                  <p className="text-[12px] font-semibold text-night">
+                                    {mod.code ? <span className="me-1.5 font-mono text-[11px] text-slate-500">{mod.code}</span> : null}
+                                    {mod.name}
+                                  </p>
+                                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                                    {mod.types.map((type) => (
+                                      <span key={type} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">
+                                        {type}
+                                      </span>
+                                    ))}
+                                    {mod.assignedTeacher && <span className="text-[10px] text-slate-500">{`Attribué (M0) : ${mod.assignedTeacher}`}</span>}
+                                    {mod.scheduledTeachers.length > 0 && (
+                                      <span className="text-[10px] text-slate-500">{`À l'EDT : ${mod.scheduledTeachers.join(", ")}`}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                {mod.missingTeacher ? (
+                                  <span className={`${coveragePill} ${RED_PILL} shrink-0 self-start sm:self-center`}>Enseignant manquant</span>
+                                ) : (
+                                  <span className={`${coveragePill} ${GREEN_PILL} shrink-0 self-start sm:self-center`}>{`Assuré par ${teachers.join(", ")}`}</span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </details>
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function DeanSupervisionTab({ onContactHead }) {
   const { rooms, academicLevels, sessions, edtStatus, edtLevelStatus, flaggedStudents } =
     useAppData();
   const availableCount = rooms.filter((r) => r.status === "available").length;
@@ -596,7 +775,7 @@ function DeanSupervisionTab() {
       </div>
 
       <WishSupervisionSummary />
-      <ModulesByYearSection readOnly />
+      <FacultyCoverageSection onContactHead={onContactHead} />
 
       <AuditJournal />
     </>
@@ -675,7 +854,21 @@ function DeanProfileTab({ user, onLogout }) {
 export default function DeanDashboard({ user, onLogout }) {
   const { exclusions } = useAppData();
   const [activeTab, setActiveTab] = useState("exclusions");
-  useNotificationNavigation(DEAN_TABS.map((tab) => tab.id), setActiveTab, { pilotage: "supervision", emd: "supervision", edt: "supervision" });
+  const [contact, setContact] = useState(null);
+  // Les rapports hebdomadaires transmis (targetTab « pilotage » / « rapports ») s'ouvrent dans Supervision.
+  useNotificationNavigation(DEAN_TABS.map((tab) => tab.id), setActiveTab, {
+    pilotage: "supervision",
+    rapports: "supervision",
+    emd: "supervision",
+    edt: "supervision",
+  });
+
+  /** Module sans enseignant : écrire directement au chef du département concerné. */
+  function contactHead(dep) {
+    setContact({ matricule: dep.head.matricule, subject: `Modules sans enseignant — ${dep.department}`, key: Date.now() });
+    setActiveTab("messages");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   const pendingExclusions = exclusions.filter(
     (item) => item.status === "proposed_n2",
@@ -711,12 +904,14 @@ export default function DeanDashboard({ user, onLogout }) {
         {activeTab === "exclusions" && <DeanExclusionsTab />}
         {activeTab === "supervision" && (
           <>
-            <DeanSupervisionTab />
+            <DeanSupervisionTab onContactHead={contactHead} />
             <SupervisionAnalytics user={user} />
           </>
         )}
         {activeTab === "salles" && <DeanRoomsTab />}
-        {activeTab === "messages" && <MessagesTab user={user} />}
+        {activeTab === "messages" && (
+          <MessagesTab key={contact?.key ?? "messages"} user={user} initialRecipient={contact?.matricule ?? null} initialSubject={contact?.subject ?? ""} />
+        )}
         {activeTab === "profil" && (
           <DeanProfileTab user={user} onLogout={onLogout} />
         )}

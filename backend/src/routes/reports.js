@@ -7,6 +7,7 @@ import { createNotification, frTimestamp, sameDepartment } from "../helpers.js";
 import {
   absenceStats,
   elapsedWeeks,
+  facultyCoverage,
   hoursDistribution,
   roomOccupancy,
   teacherLoad,
@@ -400,6 +401,29 @@ export function computeStatsOverview(user, { weeks = null } = {}) {
 
 router.get("/stats/overview", requireAuth, requireRole("N1", "N2", "N3"), (req, res) => {
   res.json(computeStatsOverview(req.user, { weeks: req.query.weeks }));
+});
+
+/**
+ * Vue doyen / recteur : départements → promos → modules, avec l'enseignant
+ * attribué (M0) ou programmé à l'EDT ; « Enseignant manquant » sinon.
+ */
+router.get("/faculty/coverage", requireAuth, requireRole("N2", "N3"), (_req, res) => {
+  const heads = Object.fromEntries(
+    list("departments").map((dep) => {
+      const head = find("users", (item) => item.role === "N1" && sameDepartment(item.department, dep.name));
+      return [dep.name, head ? { name: head.name, matricule: head.matricule } : dep.head ? { name: dep.head, matricule: null } : null];
+    }),
+  );
+  res.json(
+    facultyCoverage({
+      departments: list("departments").map((dep) => dep.name),
+      levels: list("levels"),
+      modules: list("modules"),
+      assignments: list("moduleAssignments"),
+      sessions: list("sessions").filter((item) => item.status !== "rattrapage" && !item.date),
+      heads,
+    }),
+  );
 });
 
 export default router;

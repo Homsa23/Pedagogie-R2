@@ -330,15 +330,16 @@ function MessageCard({ message, user, onReply, onFeedback }) {
   );
 }
 
-export function MessagesTab({ user }) {
+export function MessagesTab({ user, initialRecipient = null, initialSubject = "" }) {
   const { messages: localMessages, sendLocalMessage } = useAppData();
   const online = isBackendConnected();
   const [remoteMessages, setRemoteMessages] = useState(null);
   const [filter, setFilter] = useState("received");
   const [feedback, setFeedback] = useState(null);
   const [replyTo, setReplyTo] = useState(null);
-  const [recipient, setRecipient] = useState("");
-  const [subject, setSubject] = useState("");
+  // Destinataire / objet pré-remplis (ex. doyen → chef de département d'un module sans enseignant).
+  const [recipient, setRecipient] = useState(initialRecipient ?? "");
+  const [subject, setSubject] = useState(initialSubject);
   const [body, setBody] = useState("");
   const [file, setFile] = useState(null);
   const [sending, setSending] = useState(false);

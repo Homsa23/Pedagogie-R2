@@ -486,14 +486,41 @@ export function WeeklyReportsView({ user, initialWeek = null }) {
           {(report.departmentReports ?? []).map((dep) => (
             <article key={dep.department} className="rounded-lg border border-slate-200 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[13px] font-semibold text-night">{dep.department}</h3>
+                <div className="min-w-0">
+                  <h3 className="text-[13px] font-semibold text-night">{dep.department}</h3>
+                  {dep.head ? <p className="mt-0.5 text-[11px] text-slate-500">{`Chef de département : ${dep.head}`}</p> : null}
+                </div>
                 {dep.forwarded ? (
                   <Pill className="bg-[#DCFCE7] text-[#166534]">{`Transmis par ${dep.forwardedBy} le ${dep.forwardedAt}`}</Pill>
                 ) : (
-                  <Pill className="bg-[#FEF3C7] text-[#92400E]">En attente du chef de département</Pill>
+                  <Pill className="bg-[#FEF3C7] text-[#92400E]">En attente d'envoi par le chef de département</Pill>
                 )}
               </div>
-              {dep.note ? <p className="mt-1.5 text-[11px] italic text-slate-600">{`« ${dep.note} »`}</p> : null}
+              {dep.note ? (
+                <p className="mt-1.5 text-[11px] text-slate-600">
+                  <span className="font-semibold">Note du chef de département :</span> <span className="italic">{`« ${dep.note} »`}</span>
+                </p>
+              ) : null}
+              {dep.forwarded && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadWithFallback(
+                      () => api.exports.weeklyReportPdf(report.week, dep.department),
+                      () =>
+                        printTables(
+                          `Rapport hebdomadaire — ${dep.department}`,
+                          weeklyPrintSections({ ...report, teachers: dep.teachers, totals: dep.totals }),
+                        ),
+                      setFeedback,
+                    )
+                  }
+                  className={`${secondaryButtonClasses} mt-2`}
+                >
+                  <Download aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+                  PDF du département
+                </button>
+              )}
               {dep.forwarded && (
                 <>
                   <WeeklyKpis totals={dep.totals} weights={report.weights} />

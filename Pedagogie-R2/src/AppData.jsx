@@ -21,6 +21,7 @@ import {
   DEFAULT_TIME_GRID,
   generateTimeSlots,
   normalizeTimeGrid,
+  facultyCoverage,
 } from "./analytics";
 import {
   WISH_MESSAGES,
@@ -297,6 +298,7 @@ export const MESSAGING_DIRECTORY = [
   { matricule: "REC-2026-01", name: "Pr. Abdelkader Belkacem", role: "N3" },
   { matricule: "FAC-2026-01", name: "Pr. Samira Boudiaf", role: "N2" },
   { matricule: "DEPT-2026-01", name: "Pr. Karim Mansouri", role: "N1" },
+  { matricule: "DEPT-2026-02", name: "Pr. Leila Hamdi", role: "N1" },
   ...TEACHERS.map((name, index) => ({
     matricule: `ENS-2026-0${index + 1}`,
     name,
@@ -2107,6 +2109,33 @@ export function AppDataProvider({ children }) {
     });
   }
 
+  /**
+   * Doyen / recteur : départements → promos → modules et enseignants manquants.
+   * Hors ligne : même calcul (analytics.facultyCoverage) sur les données locales.
+   */
+  async function loadFacultyCoverage() {
+    const result = await online(() => api.faculty.coverage());
+    if (!result.offline) return result;
+    const catalogue = [...MODULES, ...WISH_MODULES.filter((mod) => !MODULES.some((item) => item.name === mod.name))];
+    return {
+      ok: true,
+      data: {
+        ...facultyCoverage({
+          departments: ["Département Informatique", "Département Mathématiques"],
+          levels: academicLevels,
+          modules: catalogue,
+          assignments: moduleAssignments,
+          sessions: sessions.filter((item) => item.status !== "rattrapage" && !item.date),
+          heads: {
+            "Département Informatique": { name: "Pr. Karim Mansouri", matricule: "DEPT-2026-01" },
+            "Département Mathématiques": { name: "Pr. Leila Hamdi", matricule: "DEPT-2026-02" },
+          },
+        }),
+        offline: true,
+      },
+    };
+  }
+
   /** C-02 : le doyen (N2) ajoute une salle au parc. */
   async function createRoom(room) {
     const code = String(room.code ?? "").trim();
@@ -3362,6 +3391,7 @@ export function AppDataProvider({ children }) {
     activeSlots,
     timeGrid: deptSettings.timeGrid ?? normalizeTimeGrid(DEFAULT_TIME_GRID),
     fetchRoomAvailability,
+    loadFacultyCoverage,
     createRoom,
     setRoomDepartments,
     sessions: weekSessions,

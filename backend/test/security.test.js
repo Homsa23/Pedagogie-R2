@@ -2121,3 +2121,120 @@ describe("14. Salles attribuées par le doyen, disponibilité en direct, grille 
     assert.equal((await call("PUT", "/api/settings", { as: "teacher", body: { timeGrid: { mode: "ramadan" } } })).status, 403);
   });
 });
+
+describe("15. Doyen : rapports transmis par département et couverture départements → promos → modules", () => {
+  const INFO = "Département Informatique";
+  const MATH = "Département Mathématiques";
+  const coverage = async (alias = "n2") => (await call("GET", "/api/faculty/coverage", { as: alias })).body;
+  const findModule = (data, department, promo, name) =>
+    data.departments.find((dep) => dep.department === department)?.promos.find((item) => item.promo === promo)?.modules.find((mod) => mod.name === name);
+
+  test("GET /api/faculty/coverage : N2 / N3 seulement", async () => {
+    for (const alias of ["n2", "n3"]) assert.equal((await call("GET", "/api/faculty/coverage", { as: alias })).status, 200, alias);
+    for (const alias of ["studentG1", "teacher", "n1", "n1math"]) assert.equal((await call("GET", "/api/faculty/coverage", { as: alias })).status, 403, alias);
+  });
+
+  test("Couverture : chaque département, chaque promo, chaque module, enseignant manquant repéré", async () => {
+    const data = await coverage();
+    const info = data.departments.find((dep) => dep.department === INFO);
+    const math = data.departments.find((dep) => dep.department === MATH);
+    assert.deepEqual(info.promos.map((item) => item.promo).slice(0, 5), ["Licence 1", "Licence 2", "Licence 3", "Master 1", "Master 2"], "promos dans l'ordre L1 → M2");
+    assert.deepEqual(math.promos.map((item) => item.promo), ["Licence 3 Mathématiques"]);
+    assert.equal(info.head.matricule, ACCOUNTS.n1);
+    assert.equal(math.head.matricule, ACCOUNTS.n1math);
+    // Module programmé à l'EDT → couvert.
+    const reseaux = findModule(data, INFO, "Licence 3", "Réseaux");
+    assert.equal(reseaux.missingTeacher, false);
+    assert.equal(reseaux.status, "assigned");
+    assert.ok(reseaux.scheduledTeachers.includes("Dr. Amine Benali"));
+    // « Enseignant manquant » ⇔ ni attribution M0 ni séance EDT pour (promo, module).
+    let missingSeen = 0;
+    for (const dep of data.departments) {
+      for (const promo of dep.promos) {
+        for (const mod of promo.modules) {
+          const assigned = list("moduleAssignments").some((item) => item.moduleName === mod.name && item.teacherName);
+          const scheduled = list("sessions").some((item) => item.promo === promo.promo && item.module === mod.name && !item.date && item.status !== "rattrapage");
+          assert.equal(mod.missingTeacher, !assigned && !scheduled, `${promo.promo} · ${mod.name}`);
+          assert.equal(mod.status, mod.missingTeacher ? "missing" : "assigned");
+          if (mod.missingTeacher) {
+            missingSeen += 1;
+            assert.equal(mod.assignedTeacher, null);
+            assert.deepEqual(mod.scheduledTeachers, []);
+          }
+        }
+      }
+    }
+    assert.ok(missingSeen > 0, "des modules sans enseignant");
+    // Attribution M0 seule (auto-sélection des vœux) : couvert par l'enseignant attribué.
+    const algo1 = findModule(data, INFO, "Licence 1", "Algorithmique 1");
+    assert.equal(algo1.missingTeacher, false);
+    assert.equal(algo1.assignedTeacher, "Pr. Rachid Meziane");
+    // Totaux cohérents par promo, département et faculté.
+    for (const dep of data.departments) {
+      assert.equal(dep.totalPromos, dep.promos.length);
+      assert.equal(dep.totalModules, dep.promos.reduce((sum, item) => sum + item.totalModules, 0));
+      assert.equal(dep.missingCount, dep.promos.reduce((sum, item) => sum + item.missingCount, 0));
+      assert.equal(dep.coveredCount + dep.missingCount, dep.totalModules);
+      for (const promo of dep.promos) assert.equal(promo.missingCount, promo.modules.filter((mod) => mod.missingTeacher).length);
+    }
+    assert.ok(info.missingCount > 0);
+    assert.equal(data.totals.missingCount, data.departments.reduce((sum, dep) => sum + dep.missingCount, 0));
+  });
+
+  test("Couverture : un module devient couvert après programmation EDT ou attribution M0", async () => {
+    const before = (await coverage()).departments.find((dep) => dep.department === INFO);
+    const target = before.promos.flatMap((promo) => promo.modules.filter((mod) => mod.missingTeacher).map((mod) => ({ promo: promo.promo, name: mod.name })))[0];
+    const level = list("levels").find((item) => item.name === target.promo);
+    const free = (await call("GET", "/api/rooms/availability?day=jeudi&slot=16:00", { as: "n1" })).body.find((room) => room.status === "available" && room.type === "TD");
+    const created = await call("POST", "/api/sessions", {
+      as: "n1",
+      body: { promo: target.promo, day: "jeudi", slot: "16:00", module: target.name, type: "TD", group: level.groups[0], room: free.code, teacher: "Dr. Nadia Khelifi", reason: "Test couverture" },
+    });
+    assert.equal(created.status, 201, created.body.error);
+    const afterEdt = await coverage();
+    const algo = findModule(afterEdt, INFO, target.promo, target.name);
+    assert.equal(algo.missingTeacher, false);
+    assert.deepEqual(algo.scheduledTeachers, ["Dr. Nadia Khelifi"]);
+    assert.equal(afterEdt.departments.find((dep) => dep.department === INFO).missingCount, before.missingCount - 1);
+    await call("DELETE", `/api/sessions/${created.body.id}`, { as: "n1", body: { reason: "Test couverture" } });
+
+    // M0 : module du catalogue sans séance, attribué par le chef de département.
+    insert("modules", { id: "mod-cov-1", code: "MAT 309", name: "Statistique inférentielle", promo: "Licence 3 Mathématiques", types: ["CM", "TD"], hours: 45, totalSessions: 14 });
+    const missing = findModule(await coverage(), MATH, "Licence 3 Mathématiques", "Statistique inférentielle");
+    assert.equal(missing.missingTeacher, true);
+    assert.deepEqual(missing.types, ["CM", "TD"]);
+    const assigned = await call("POST", "/api/wishes/assign", { as: "n1math", body: { moduleName: "Statistique inférentielle", teacherMatricule: "ENS-2026-11", type: "CM" } });
+    assert.equal(assigned.status, 200);
+    const covered = findModule(await coverage("n3"), MATH, "Licence 3 Mathématiques", "Statistique inférentielle");
+    assert.equal(covered.missingTeacher, false);
+    assert.equal(covered.assignedTeacher, "Dr. Karima Saidi");
+  });
+
+  test("Rapports hebdomadaires : une section par département pour le doyen, mise à jour après transmission N1 → N2", async () => {
+    const week = "2026-11-29";
+    const fields = ["department", "head", "forwarded", "forwardedAt", "forwardedBy", "note", "teachers", "totals"];
+    const before = (await call("GET", `/api/reports/weekly?week=${week}`, { as: "n2" })).body;
+    assert.deepEqual(before.departmentReports.map((dep) => dep.department).sort(), [INFO, MATH]);
+    for (const dep of before.departmentReports) for (const key of fields) assert.ok(key in dep, key);
+    const infoBefore = before.departmentReports.find((dep) => dep.department === INFO);
+    assert.equal(infoBefore.forwarded, false, "rapports reçus par le chef mais pas encore transmis");
+    assert.equal(infoBefore.head, "Pr. Karim Mansouri");
+
+    const forwarded = await call("POST", "/api/reports/weekly/forward", { as: "n1", body: { week, note: "Deux rapports reçus, RAS." } });
+    assert.equal(forwarded.status, 201);
+    const after = (await call("GET", `/api/reports/weekly?week=${week}`, { as: "n2" })).body;
+    const info = after.departmentReports.find((dep) => dep.department === INFO);
+    assert.equal(info.forwarded, true);
+    assert.equal(info.forwardedBy, "Pr. Karim Mansouri");
+    assert.equal(info.note, "Deux rapports reçus, RAS.");
+    assert.ok(info.teachers.length >= 2);
+    assert.ok(info.teachers.every((row) => ["CM", "TD", "TP", "rawHours", "weightedHours"].every((key) => key in row.taught)));
+    assert.equal(info.totals.teachers, info.teachers.length);
+    assert.equal(after.departmentReports.find((dep) => dep.department === MATH).forwarded, false);
+    const notif = (await call("GET", "/api/notifications", { as: "n2" })).body.find((item) => item.title === `Rapport hebdomadaire transmis — ${INFO}` && item.targetId === week);
+    assert.ok(notif);
+    assert.equal(notif.targetTab, "pilotage", "ouvert dans Supervision par l'alias pilotage → supervision du doyen");
+    const pdf = await call("GET", `/api/exports/weekly-report.pdf?week=${week}&department=${encodeURIComponent(INFO)}`, { as: "n2" });
+    assert.equal(pdf.status, 200);
+  });
+});
