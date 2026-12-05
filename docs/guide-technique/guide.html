@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PUI — R2 Pédagogie · Team Technical Guide</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 14mm; }
+  :root {
+    --brand: #006633; --brand-50: #eef7f2; --brand-100: #d6ece0; --brand-200: #b3d9c4;
+    --night: #0f172a; --slate: #475569; --muted: #64748b; --line: #e2e8f0; --canvas: #f8fafc;
+    --red: #c8102e; --red-bg: #fee2e2; --red-ink: #991b1b; --amber-bg: #fef3c7; --amber-ink: #92400e;
+    --blue: #1d4ed8; --blue-bg: #dbeafe;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Segoe UI", Inter, Arial, sans-serif; color: var(--night); font-size: 9.8pt; line-height: 1.42; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
+  h2 { font-size: 17pt; letter-spacing: -0.01em; display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+  h2 .num { display: inline-flex; width: 26px; height: 26px; border-radius: 7px; background: var(--brand); color: #fff; font-size: 11pt; align-items: center; justify-content: center; }
+  h3 { font-size: 11.5pt; margin: 14px 0 6px; display: flex; align-items: center; gap: 7px; }
+  h4 { font-size: 10pt; margin-bottom: 3px; }
+  p { margin: 0 0 7px; }
+  .lead { color: var(--slate); margin-bottom: 12px; }
+  .eyebrow { font-size: 8pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--brand); }
+  .muted { color: var(--muted); }
+  .small { font-size: 8.6pt; }
+  code, .mono { font-family: "Cascadia Code", Consolas, "JetBrains Mono", monospace; font-size: 8.6pt; background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; background: #fff; break-inside: avoid; }
+  .card.soft { background: var(--canvas); }
+  .card.green { background: var(--brand-50); border-color: var(--brand-200); }
+  .card h4 { display: flex; align-items: center; gap: 6px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 7.8pt; font-weight: 700; }
+  .pill.g { background: #dcfce7; color: #166534; } .pill.r { background: var(--red-bg); color: var(--red-ink); }
+  .pill.a { background: var(--amber-bg); color: var(--amber-ink); } .pill.b { background: var(--blue-bg); color: var(--blue); }
+  .pill.n { background: #f1f5f9; color: var(--slate); }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; break-inside: auto; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--canvas); font-size: 8pt; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
+  tr { break-inside: avoid; }
+  .ico { width: 18px; height: 18px; flex: none; stroke: var(--brand); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.lg { width: 26px; height: 26px; }
+  .ico.w { stroke: #fff; }
+  .ico.r { stroke: var(--red); }
+  .diagram { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; break-inside: avoid; margin: 8px 0; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .caption { font-size: 8pt; color: var(--muted); text-align: center; margin-top: 3px; }
+  ul.tight { margin: 0; padding-left: 16px; } ul.tight li { margin: 1px 0; }
+  .qa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .qa { border-left: 3px solid var(--brand); padding: 5px 9px; margin: 0; background: var(--canvas); break-inside: avoid; border-radius: 0 6px 6px 0; }
+  .qa b { display: block; margin-bottom: 2px; }
+  .footer-note { margin-top: 10px; font-size: 8pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
+  .toc li { margin: 3px 0; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 7px; padding: 2px 7px; font-size: 8.2pt; background: #fff; margin: 2px 3px 2px 0; }
+  /* cover */
+  .cover { height: 268mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover-hero { border-radius: 16px; background: var(--brand); color: #fff; padding: 34px 32px; position: relative; overflow: hidden; }
+  .cover-hero h1 { font-size: 30pt; letter-spacing: -0.02em; margin: 10px 0 6px; }
+  .cover-hero p { color: #d6ece0; font-size: 12pt; max-width: 140mm; }
+  .cover-hero .eyebrow { color: #b3d9c4; }
+  .stripe { position: absolute; right: 0; top: 0; bottom: 0; width: 9px; background: var(--red); }
+</style>
+</head>
+<body>
+
+<!-- ============================ ICON SPRITES ============================ -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-4M14 21v-3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><circle cx="17" cy="7" r="2.8"/><path d="M17 13c3 0 5 1.6 5 4.5"/></symbol>
+    <symbol id="i-cap" viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22v-4h6v4M8 6h2M14 6h2M8 10h2M14 10h2M8 14h2M14 14h2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 003.4 0"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20M12 2a15 15 0 000 20"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 2v6L4 18a3 3 0 002.7 4h10.6A3 3 0 0020 18L15 8V2M8 2h8M7 14h10"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.5a5 5 0 017 0M5 12.9a10 10 0 015.2-2.8M16.7 10.3A10 10 0 0119 12.9M2 8.8a15 15 0 014.2-2.6M12 20h.01"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M16 7l3 3M19 4l2 2"/></symbol>
+    <symbol id="i-room" viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12l3 3 5-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6c5 0 7 2 7.5 3.5"/></symbol>
+    <symbol id="i-docker" viewBox="0 0 24 24"><path d="M2 12h17c2 0 3-1.5 3-3-1 0-2 .3-2.5 1C19 7 17 6 17 6s-1 2 0 3.5H2c0 5 3.5 9 9 9 5 0 8.5-3 10-6.5"/><path d="M5 9h2v3H5zM8 9h2v3H8zM11 9h2v3h-2zM8 6h2v3H8zM11 6h2v3h-2z"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============================ COVER ============================ -->
+<section class="page cover">
+  <div>
+    <div class="cover-hero">
+      <div class="stripe"></div>
+      <div class="eyebrow">Université Badji Mokhtar Annaba · Cellule de numérisation (PUI)</div>
+      <h1>PUI — R2 Pédagogie</h1>
+      <p>Team technical guide: what the project does, how it is built, which tools and languages it uses, and how to explain it confidently when someone asks a technical question.</p>
+      <div style="margin-top:22px; display:flex; gap:10px; flex-wrap:wrap">
+        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-code"/></svg>JavaScript (ES modules)</span>
+        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-monitor"/></svg>React 19 · Vite 8 · Tailwind 4</span>
+        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-server"/></svg>Node.js · Express 4</span>
+        <span class="tag" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff"><svg class="ico w"><use href="#i-db"/></svg>Supabase PostgreSQL · Firestore · JSON</span>
+      </div>
+    </div>
+
+    <div class="grid4" style="margin-top:16px">
+      <div class="card soft"><svg class="ico lg"><use href="#i-users"/></svg><h4 style="margin-top:5px">5 roles</h4><p class="small muted">Student, teacher, head of department, dean, rector</p></div>
+      <div class="card soft"><svg class="ico lg"><use href="#i-box"/></svg><h4 style="margin-top:5px">7 MVP modules</h4><p class="small muted">M0 → M6 of the hackathon specification (CDC)</p></div>
+      <div class="card soft"><svg class="ico lg"><use href="#i-test"/></svg><h4 style="margin-top:5px">107 automated tests</h4><p class="small muted">Security, RBAC and business rules, all passing</p></div>
+      <div class="card soft"><svg class="ico lg"><use href="#i-globe"/></svg><h4 style="margin-top:5px">FR · AR · EN</h4><p class="small muted">Arabic in right-to-left layout, about 1,500 phrases</p></div>
+    </div>
+
+    <h3 style="margin-top:20px">Contents</h3>
+    <ol class="toc small" style="columns:2; column-gap:24px; padding-left:18px; margin:0">
+      <li>The project in one page</li>
+      <li>Users, roles and modules</li>
+      <li>Technology stack (languages, frameworks, tools)</li>
+      <li>System architecture</li>
+      <li>Frontend in detail</li>
+      <li>Backend in detail</li>
+      <li>Data model and storage</li>
+      <li>Security</li>
+      <li>Key workflows (diagrams)</li>
+      <li>Business rules cheat sheet</li>
+      <li>Testing and quality</li>
+      <li>Running, configuring and deploying</li>
+      <li>Answering technical questions (Q&amp;A)</li>
+      <li>Glossary</li>
+    </ol>
+  </div>
+  <div class="footer-note">Generated from the repository state of December 2026. Source of this document: <code>docs/guide-technique/guide.html</code> (open in a browser and print to PDF to regenerate).</div>
+</section>
+
+<!-- ============================ 1. PROJECT ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 1</div>
+  <h2><span class="num">1</span>The project in one page</h2>
+  <p class="lead">PUI is the university's single digital front door: it digitises processes and has them validated level by level (Department N1 → Faculty N2 → Rectorate N3). <b>R2 Pédagogie</b> is the teaching module, run at department level by the head of department.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h4><svg class="ico r"><use href="#i-x"/></svg>Problems it solves</h4>
+      <ul class="tight small">
+        <li>Timetable conflicts (teacher, room or group booked twice) discovered too late.</li>
+        <li>Paper attendance sheets: slow to fill in, impossible to analyse.</li>
+        <li>Students piling up absences without the department knowing before deliberation.</li>
+        <li>Teacher absences only known through student complaints.</li>
+      </ul>
+    </div>
+    <div class="card green">
+      <h4><svg class="ico"><use href="#i-check"/></svg>What it delivers</h4>
+      <ul class="tight small">
+        <li>Conflict-free timetables (EDT) and exam plans (EMD), checked on save.</li>
+        <li>Attendance by rotating QR code scanned with the phone camera.</li>
+        <li>Absence counting per module with a threshold set by the head (5 by default) and automatic warnings.</li>
+        <li>Teacher-absence detection 15 minutes after a session starts.</li>
+        <li>Notifications linking students, teachers and the hierarchy; PDF / iCalendar exports; dashboards.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card soft" style="margin-top:10px; border-left:3px solid var(--red)">
+    <h4><svg class="ico r"><use href="#i-lock"/></svg>Non-negotiable principle</h4>
+    <p class="small" style="margin:0">Grades are entered <b>only</b> in the national <b>PROGRES</b> system. R2 never creates or edits a grade: it only displays them read-only (<code>GET /api/progres/grades</code>; any write returns <code>405 Method Not Allowed</code>).</p>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-chart"/></svg>The big picture</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 210" font-family="Segoe UI, Arial" font-size="12">
+      <defs><marker id="ar1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker></defs>
+      <!-- users -->
+      <g>
+        <rect x="10" y="20" width="150" height="170" rx="12" fill="#eef7f2" stroke="#b3d9c4"/>
+        <text x="85" y="42" text-anchor="middle" font-weight="700" fill="#006633">Users</text>
+        <text x="85" y="68" text-anchor="middle">Students (A1)</text>
+        <text x="85" y="92" text-anchor="middle">Teachers (A2)</text>
+        <text x="85" y="116" text-anchor="middle">Heads of dept (N1)</text>
+        <text x="85" y="140" text-anchor="middle">Dean (N2)</text>
+        <text x="85" y="164" text-anchor="middle">Rector (N3)</text>
+      </g>
+      <line x1="160" y1="105" x2="225" y2="105" stroke="#006633" stroke-width="2" marker-end="url(#ar1)"/>
+      <text x="192" y="96" text-anchor="middle" font-size="10" fill="#64748b">browser</text>
+      <!-- web app -->
+      <rect x="230" y="40" width="170" height="130" rx="12" fill="#fff" stroke="#0f172a"/>
+      <text x="315" y="66" text-anchor="middle" font-weight="700">Web app (SPA)</text>
+      <text x="315" y="88" text-anchor="middle" font-size="11" fill="#475569">React 19 + Vite</text>
+      <text x="315" y="106" text-anchor="middle" font-size="11" fill="#475569">5 role portals</text>
+      <text x="315" y="124" text-anchor="middle" font-size="11" fill="#475569">FR / AR / EN · offline mode</text>
+      <text x="315" y="142" text-anchor="middle" font-size="11" fill="#475569">QR scanner (camera)</text>
+      <line x1="400" y1="105" x2="465" y2="105" stroke="#006633" stroke-width="2" marker-end="url(#ar1)"/>
+      <text x="432" y="96" text-anchor="middle" font-size="10" fill="#64748b">REST/JSON</text>
+      <!-- api -->
+      <rect x="470" y="40" width="150" height="130" rx="12" fill="#006633"/>
+      <text x="545" y="66" text-anchor="middle" font-weight="700" fill="#fff">REST API</text>
+      <text x="545" y="88" text-anchor="middle" font-size="11" fill="#d6ece0">Node.js + Express</text>
+      <text x="545" y="106" text-anchor="middle" font-size="11" fill="#d6ece0">JWT + RBAC</text>
+      <text x="545" y="124" text-anchor="middle" font-size="11" fill="#d6ece0">rules RG-01 … RG-22</text>
+      <text x="545" y="142" text-anchor="middle" font-size="11" fill="#d6ece0">scheduler · PDF</text>
+      <line x1="620" y1="105" x2="660" y2="105" stroke="#006633" stroke-width="2" marker-end="url(#ar1)"/>
+      <!-- storage -->
+      <g>
+        <ellipse cx="705" cy="62" rx="44" ry="11" fill="#fff" stroke="#0f172a"/>
+        <path d="M661 62 v86 a44 11 0 0 0 88 0 v-86" fill="#fff" stroke="#0f172a"/>
+        <text x="705" y="98" text-anchor="middle" font-weight="700" font-size="11">Storage</text>
+        <text x="705" y="114" text-anchor="middle" font-size="10" fill="#475569">Supabase PG</text>
+        <text x="705" y="128" text-anchor="middle" font-size="10" fill="#475569">Firestore</text>
+        <text x="705" y="142" text-anchor="middle" font-size="10" fill="#475569">or db.json</text>
+      </g>
+      <!-- external -->
+      <rect x="470" y="182" width="150" height="24" rx="6" fill="#fef3c7" stroke="#fcd34d"/>
+      <text x="545" y="198" text-anchor="middle" font-size="10" fill="#92400e">Mocks: R13 rooms · PROGRES</text>
+    </svg>
+    <div class="caption">Figure 1 — Users reach a single-page React app that talks JSON to an Express API, which persists to the configured store.</div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-clock"/></svg>Context</h3>
+  <p class="small">Built for the <b>R2 Pédagogie hackathon</b> (specification "Cahier des charges", extract of CDC PUI v6.0, section 6): deliver in 48 h an end-to-end demonstrable prototype. Out of scope by decision: theses (6.5), academic CV / ORCID (6.6, 6.7), grade editing, PKI signatures and overtime pay.</p>
+</section>
+
+<!-- ============================ 2. ROLES & MODULES ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 2</div>
+  <h2><span class="num">2</span>Users, roles and modules</h2>
+  <p class="lead">Every account has one role code. The role decides which portal opens after login and what the server allows (role-based access control, RBAC).</p>
+
+  <table>
+    <tr><th style="width:12%">Code</th><th style="width:20%">Role</th><th>Main capabilities</th><th style="width:22%">Demo account</th></tr>
+    <tr><td><span class="pill b">A1</span></td><td><b>Student</b></td><td>Own timetable and exams, scan the QR code to sign attendance, absences and justification upload, read-only PROGRES grades, course resources, notifications.</td><td><code>202331045891</code></td></tr>
+    <tr><td><span class="pill b">A2</span></td><td><b>Teacher</b></td><td>Timetable, open the roll call (rotating QR), close attendance, declare absences, request make-up sessions, wish form (M0), suggest a timetable, send the weekly report to the head.</td><td><code>ENS-2026-01</code></td></tr>
+    <tr><td><span class="pill g">N1</span></td><td><b>Head of department</b></td><td>Builds and publishes timetables and exam plans for <i>their own department only</i>, P-00 settings (threshold, weights, time grid, Ramadan), wishes and assignments, absence follow-up, reports and statistics, forwards weekly reports to the dean.</td><td><code>DEPT-2026-01</code> (Info)<br><code>DEPT-2026-02</code> (Maths)</td></tr>
+    <tr><td><span class="pill a">N2</span></td><td><b>Dean</b> (faculty)</td><td>Exclusions with PDF minutes + QR, faculty supervision, rooms and their allocation to departments, weekly reports per department, teacher coverage (missing teachers).</td><td><code>FAC-2026-01</code></td></tr>
+    <tr><td><span class="pill r">N3</span></td><td><b>Rector</b></td><td>University-wide supervision, strictly read-only (every write refused by the server, except messaging).</td><td><code>REC-2026-01</code></td></tr>
+  </table>
+  <p class="small muted" style="margin-top:4px">Password for every demo account: <code>demo1234</code>.</p>
+
+  <h3><svg class="ico"><use href="#i-box"/></svg>The seven MVP modules</h3>
+  <div class="grid3">
+    <div class="card"><h4><svg class="ico"><use href="#i-file"/></svg>M0 · Wishes &amp; loads</h4><p class="small">Teachers rank at least 3 module choices; the head assigns loads (auto-selection or manual), sees under/over-load against reference loads.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-cal"/></svg>M1 · Timetable &amp; exams</h4><p class="small">Time grid (normal / Ramadan), rooms allocated by the dean, conflict checks on save, publication and lock, exam plan (EMD).</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-qr"/></svg>M2 · Student attendance</h4><p class="small">QR roll call renewed every 20 s, per-module counting, warning at the threshold, alert beyond it, justifications within 3 working days.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-clock"/></svg>M3 · Teacher absences</h4><p class="small">Roll call not opened 15 min after start → "teacher presumed absent", head notified; confirmed, lifted, made up.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-bell"/></svg>M4 · Notifications</h4><p class="small">Targeted by role, department, promo, group or person, with deep links that open the right tab.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-file"/></svg>M5 · Editions</h4><p class="small">PDF exports: timetables, exam plans, room occupancy, teacher load, weekly report; iCalendar <code>.ics</code>.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-chart"/></svg>M6 · Dashboards</h4><p class="small">Department, faculty and university statistics: absenteeism, CM/TD/TP split, room occupancy.</p></div>
+    <div class="card soft"><h4><svg class="ico"><use href="#i-msg"/></svg>Bonus</h4><p class="small">Make-up sessions (W4), hierarchical messaging with attachments, exclusion minutes, weekly report circuit A2 → N1 → N2.</p></div>
+    <div class="card soft"><h4><svg class="ico"><use href="#i-room"/></svg>Bonus</h4><p class="small">Live room availability in the session editor, shared rooms across departments, faculty teacher coverage view.</p></div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-users"/></svg>Validation hierarchy</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 90" font-family="Segoe UI, Arial" font-size="12">
+      <defs><marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker></defs>
+      <g text-anchor="middle">
+        <rect x="10" y="25" width="120" height="42" rx="9" fill="#dbeafe"/><text x="70" y="51" font-weight="700" fill="#1d4ed8">A1 Student</text>
+        <rect x="165" y="25" width="120" height="42" rx="9" fill="#dbeafe"/><text x="225" y="51" font-weight="700" fill="#1d4ed8">A2 Teacher</text>
+        <rect x="320" y="25" width="130" height="42" rx="9" fill="#dcfce7"/><text x="385" y="45" font-weight="700" fill="#166534">N1 Head</text><text x="385" y="60" font-size="10" fill="#166534">department</text>
+        <rect x="485" y="25" width="120" height="42" rx="9" fill="#fef3c7"/><text x="545" y="45" font-weight="700" fill="#92400e">N2 Dean</text><text x="545" y="60" font-size="10" fill="#92400e">faculty</text>
+        <rect x="640" y="25" width="110" height="42" rx="9" fill="#fee2e2"/><text x="695" y="45" font-weight="700" fill="#991b1b">N3 Rector</text><text x="695" y="60" font-size="10" fill="#991b1b">read-only</text>
+      </g>
+      <g stroke="#006633" stroke-width="2" marker-end="url(#ar2)">
+        <line x1="130" y1="46" x2="160" y2="46"/><line x1="285" y1="46" x2="315" y2="46"/><line x1="450" y1="46" x2="480" y2="46"/><line x1="605" y1="46" x2="635" y2="46"/>
+      </g>
+      <text x="380" y="85" text-anchor="middle" font-size="10" fill="#64748b">Requests and reports flow upward; publications and notifications flow downward. Messaging follows N3 → N2 → N1 → A2.</text>
+    </svg>
+  </div>
+</section>
+
+<!-- ============================ 3. STACK ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 3</div>
+  <h2><span class="num">3</span>Technology stack</h2>
+  <p class="lead">One language end to end: <b>JavaScript</b> (modern ES modules, <code>"type": "module"</code>), with JSX for the React views. No TypeScript, no CSS-in-JS: styling is Tailwind utility classes.</p>
+
+  <h3><svg class="ico"><use href="#i-monitor"/></svg>Frontend (<code>Pedagogie-R2/</code>)</h3>
+  <table>
+    <tr><th style="width:29%">Technology</th><th style="width:11%">Version</th><th>Why we use it</th></tr>
+    <tr><td><b>React</b> + React DOM</td><td>19.3</td><td>Component UI library; each role portal is a set of components. State lives in a React Context (<code>AppData.jsx</code>).</td></tr>
+    <tr><td><b>Vite</b></td><td>8.4</td><td>Dev server with hot reload, HTTPS for phone camera testing, proxy <code>/api</code> → backend, production build (<code>vite build</code>).</td></tr>
+    <tr><td><b>Tailwind CSS</b> (+ @tailwindcss/vite)</td><td>4.3</td><td>Utility-first CSS. Design tokens (UBMA green <code>#006633</code>, red <code>#C8102E</code>, borders <code>#E2E8F0</code>) declared in <code>src/index.css</code> with <code>@theme</code>.</td></tr>
+    <tr><td><b>lucide-react</b></td><td>1.87</td><td>Open-source line icon set used across the UI.</td></tr>
+    <tr><td><b>qrcode.react</b></td><td>4.2</td><td>Teacher&#39;s rotating QR code and exclusion-minutes QR.</td></tr>
+    <tr><td><b>jsQR</b></td><td>1.4</td><td>Decodes QR codes from the phone camera stream (camera-only scanning, no manual code entry).</td></tr>
+    <tr><td>@vitejs/plugin-react, plugin-basic-ssl</td><td>6.3 · 2.3</td><td>JSX / Fast Refresh; self-signed HTTPS so the phone camera works on the LAN.</td></tr>
+  </table>
+
+  <h3><svg class="ico"><use href="#i-server"/></svg>Backend (<code>backend/</code>)</h3>
+  <table>
+    <tr><th style="width:29%">Technology</th><th style="width:11%">Version</th><th>Why we use it</th></tr>
+    <tr><td><b>Node.js</b></td><td>22</td><td>JavaScript runtime; built-in test runner (<code>node --test</code>) and watch mode (<code>node --watch</code>).</td></tr>
+    <tr><td><b>Express</b></td><td>4.21</td><td>HTTP framework: routing and middleware chain (auth, roles).</td></tr>
+    <tr><td><b>jsonwebtoken</b></td><td>9</td><td>Signs and verifies the login token (JWT, 8 h validity by default).</td></tr>
+    <tr><td><b>bcryptjs</b></td><td>2.4</td><td>Password hashing (passwords are never stored in clear).</td></tr>
+    <tr><td><b>pg</b> / <b>@supabase/supabase-js</b></td><td>8.23 · 2.120</td><td>Supabase via PostgreSQL connection string, or REST + secret key.</td></tr>
+    <tr><td><b>firebase-admin</b> (optional)</td><td>13</td><td>Alternative storage on Google Firestore.</td></tr>
+    <tr><td><b>multer</b></td><td>1.4</td><td>Uploads (justifications, resources, attachments), 20 MB, type filter.</td></tr>
+    <tr><td><b>pdfkit</b> · <b>qrcode</b></td><td>0.15 · 1.5</td><td>Server-side vector PDF exports with the UBMA header; QR images inside PDFs.</td></tr>
+    <tr><td><b>swagger-ui-express</b> · yaml · cors · dotenv</td><td>5 · 2.7</td><td>API docs at <code>/docs</code>; CORS for the frontend origin; configuration from <code>.env</code>.</td></tr>
+    
+  </table>
+
+  <div class="grid2" style="margin-top:10px"><div class="card soft">  <h4><svg class="ico"><use href="#i-code"/></svg>Languages and formats</h4>
+  <div>
+    <span class="tag"><svg class="ico"><use href="#i-code"/></svg>JavaScript ES2022+ (frontend and backend)</span>
+    <span class="tag"><svg class="ico"><use href="#i-code"/></svg>JSX (React components)</span>
+    <span class="tag"><svg class="ico"><use href="#i-code"/></svg>CSS via Tailwind CSS 4</span>
+    <span class="tag"><svg class="ico"><use href="#i-db"/></svg>SQL (Supabase schema, PostgreSQL)</span>
+    <span class="tag"><svg class="ico"><use href="#i-file"/></svg>YAML (OpenAPI 3 spec, Docker Compose)</span>
+    <span class="tag"><svg class="ico"><use href="#i-file"/></svg>JSON (API payloads, local database file)</span>
+    <span class="tag"><svg class="ico"><use href="#i-file"/></svg>Markdown (README, schema docs, Mermaid ERD)</span>
+  </div>
+
+</div><div class="card soft">  <h4><svg class="ico"><use href="#i-git"/></svg>Tooling and infrastructure</h4>
+  <div>
+    <span class="tag"><svg class="ico"><use href="#i-git"/></svg>Git + GitHub</span>
+    <span class="tag"><svg class="ico"><use href="#i-docker"/></svg>Docker Compose (node:22-alpine)</span>
+    <span class="tag"><svg class="ico"><use href="#i-test"/></svg>node:test + assert</span>
+    <span class="tag"><svg class="ico"><use href="#i-monitor"/></svg>Headless Edge (Chrome DevTools Protocol) for end-to-end checks</span>
+    <span class="tag"><svg class="ico"><use href="#i-file"/></svg>OpenAPI 3 / Swagger UI</span>
+    <span class="tag"><svg class="ico"><use href="#i-db"/></svg>Supabase (managed PostgreSQL)</span>
+    <span class="tag"><svg class="ico"><use href="#i-code"/></svg>npm workspaces-style scripts (root, backend, frontend)</span>
+  </div>
+</div></div>
+</section>
+
+<!-- ============================ 4. ARCHITECTURE ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 4</div>
+  <h2><span class="num">4</span>System architecture</h2>
+  <p class="lead">A classic three-tier web application: a <b>single-page app</b> in the browser, a <b>stateless REST API</b>, and a <b>document store</b>. The API keeps all collections in memory for speed and writes every change through to the configured database.</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 760 400" font-family="Segoe UI, Arial" font-size="11.5">
+      <defs>
+        <marker id="ar3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0f172a"/></marker>
+        <marker id="ar3g" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker>
+      </defs>
+      <!-- browser tier -->
+      <rect x="10" y="10" width="230" height="380" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="125" y="32" text-anchor="middle" font-weight="700">Browser (PC or phone)</text>
+      <rect x="28" y="46" width="194" height="40" rx="8" fill="#fff" stroke="#0f172a"/><text x="125" y="70" text-anchor="middle">Login.jsx · App.jsx (router by role)</text>
+      <rect x="28" y="96" width="194" height="62" rx="8" fill="#fff" stroke="#0f172a"/>
+      <text x="125" y="115" text-anchor="middle" font-weight="700">Role portals</text>
+      <text x="125" y="132" text-anchor="middle" font-size="10" fill="#475569">Dashboard (A1) · Teacher (A2)</text>
+      <text x="125" y="146" text-anchor="middle" font-size="10" fill="#475569">Department (N1) · Dean (N2) · Rector (N3)</text>
+      <rect x="28" y="168" width="194" height="62" rx="8" fill="#eef7f2" stroke="#006633"/>
+      <text x="125" y="188" text-anchor="middle" font-weight="700" fill="#006633">AppData.jsx (Context)</text>
+      <text x="125" y="204" text-anchor="middle" font-size="10" fill="#475569">business state · 5 s polling</text>
+      <text x="125" y="218" text-anchor="middle" font-size="10" fill="#475569">offline fallback (demo data)</text>
+      <rect x="28" y="240" width="194" height="40" rx="8" fill="#fff" stroke="#0f172a"/><text x="125" y="258" text-anchor="middle">services/api.js</text><text x="125" y="272" text-anchor="middle" font-size="10" fill="#475569">fetch + JWT header</text>
+      <rect x="28" y="290" width="94" height="42" rx="8" fill="#fff" stroke="#e2e8f0"/><text x="75" y="309" text-anchor="middle" font-size="10">i18n + RTL</text><text x="75" y="323" text-anchor="middle" font-size="10">autoTranslate</text>
+      <rect x="128" y="290" width="94" height="42" rx="8" fill="#fff" stroke="#e2e8f0"/><text x="175" y="309" text-anchor="middle" font-size="10">analytics.js</text><text x="175" y="323" text-anchor="middle" font-size="10">shared logic</text>
+      <rect x="28" y="342" width="194" height="34" rx="8" fill="#fff" stroke="#e2e8f0"/><text x="125" y="363" text-anchor="middle" font-size="10">Camera → jsQR (attendance scan)</text>
+      <line x1="125" y1="230" x2="125" y2="238" stroke="#0f172a" marker-end="url(#ar3)"/>
+
+      <!-- arrows to API -->
+      <line x1="222" y1="260" x2="300" y2="200" stroke="#006633" stroke-width="2" marker-end="url(#ar3g)"/>
+      <text x="262" y="214" font-size="10" fill="#006633" text-anchor="middle">HTTPS</text>
+      <text x="262" y="226" font-size="10" fill="#006633" text-anchor="middle">/api/*</text>
+
+      <!-- API tier -->
+      <rect x="305" y="10" width="270" height="380" rx="12" fill="#fff" stroke="#006633" stroke-width="1.5"/>
+      <text x="440" y="32" text-anchor="middle" font-weight="700" fill="#006633">Express API (server.js) · port 8000</text>
+      <rect x="322" y="46" width="236" height="30" rx="7" fill="#eef7f2"/><text x="440" y="65" text-anchor="middle">CORS · JSON body · rector read-only guard</text>
+      <rect x="322" y="82" width="236" height="30" rx="7" fill="#eef7f2"/><text x="440" y="101" text-anchor="middle">requireAuth (JWT) → requireRole(...)</text>
+      <rect x="322" y="118" width="236" height="30" rx="7" fill="#eef7f2"/><text x="440" y="137" text-anchor="middle">scope.js · department isolation</text>
+      <rect x="322" y="156" width="236" height="104" rx="7" fill="#fff" stroke="#e2e8f0"/>
+      <text x="440" y="174" text-anchor="middle" font-weight="700">16 route modules</text>
+      <text x="440" y="192" text-anchor="middle" font-size="10" fill="#475569">auth · schedule (EDT, rooms, exams)</text>
+      <text x="440" y="206" text-anchor="middle" font-size="10" fill="#475569">attendance · pedagogy · resources</text>
+      <text x="440" y="220" text-anchor="middle" font-size="10" fill="#475569">wishes · teacherAbsences · reports · exports</text>
+      <text x="440" y="234" text-anchor="middle" font-size="10" fill="#475569">settings · messages · notifications · audit</text>
+      <text x="440" y="248" text-anchor="middle" font-size="10" fill="#475569">progres (read-only) · suggestedEdts · mocks</text>
+      <rect x="322" y="268" width="114" height="44" rx="7" fill="#fff" stroke="#e2e8f0"/><text x="379" y="287" text-anchor="middle" font-size="10">audit.js (RG-16)</text><text x="379" y="301" text-anchor="middle" font-size="10">notifications</text>
+      <rect x="444" y="268" width="114" height="44" rx="7" fill="#fff" stroke="#e2e8f0"/><text x="501" y="287" text-anchor="middle" font-size="10">scheduler.js</text><text x="501" y="301" text-anchor="middle" font-size="10">every 60 s</text>
+      <rect x="322" y="320" width="114" height="44" rx="7" fill="#fff" stroke="#e2e8f0"/><text x="379" y="339" text-anchor="middle" font-size="10">pdfkit exports</text><text x="379" y="353" text-anchor="middle" font-size="10">qr.js (HMAC)</text>
+      <rect x="444" y="320" width="114" height="44" rx="7" fill="#fff" stroke="#e2e8f0"/><text x="501" y="339" text-anchor="middle" font-size="10">Swagger /docs</text><text x="501" y="353" text-anchor="middle" font-size="10">openapi.yaml</text>
+
+      <!-- db tier -->
+      <line x1="575" y1="200" x2="612" y2="200" stroke="#006633" stroke-width="2" marker-end="url(#ar3g)"/>
+      <rect x="617" y="10" width="133" height="380" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="683" y="32" text-anchor="middle" font-weight="700">db.js</text>
+      <text x="683" y="48" text-anchor="middle" font-size="10" fill="#475569">in-memory collections</text>
+      <text x="683" y="61" text-anchor="middle" font-size="10" fill="#475569">+ write-through</text>
+      <g text-anchor="middle">
+        <rect x="630" y="80" width="107" height="70" rx="8" fill="#dcfce7"/><text x="683" y="102" font-weight="700" font-size="11" fill="#166534">1. Supabase</text><text x="683" y="118" font-size="10" fill="#166534">PostgreSQL</text><text x="683" y="132" font-size="9.5" fill="#166534">pui_documents (RLS)</text>
+        <rect x="630" y="162" width="107" height="62" rx="8" fill="#fef3c7"/><text x="683" y="184" font-weight="700" font-size="11" fill="#92400e">2. Firestore</text><text x="683" y="200" font-size="10" fill="#92400e">if Firebase vars</text>
+        <rect x="630" y="236" width="107" height="62" rx="8" fill="#dbeafe"/><text x="683" y="258" font-weight="700" font-size="11" fill="#1d4ed8">3. JSON file</text><text x="683" y="274" font-size="10" fill="#1d4ed8">backend/data/db.json</text>
+        <text x="683" y="322" font-size="10" fill="#475569">first match wins,</text><text x="683" y="336" font-size="10" fill="#475569">by environment variables</text>
+      </g>
+    </svg>
+    <div class="caption">Figure 2 — Request path: browser → api.js → Express middleware → route → in-memory store → persistent backend.</div>
+  </div>
+
+  <div class="grid3">
+    <div class="card"><h4><svg class="ico"><use href="#i-wifi-off"/></svg>Offline-first UI</h4><p class="small">If the API is unreachable the app keeps working with embedded demo data (login included). Mutations are applied locally first, then synced in the background.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-code"/></svg>Shared business logic</h4><p class="small"><code>analytics.js</code> exists in identical copies in backend and frontend: weekly reports, statistics, conflict checks, time grid, faculty coverage. Same result online and offline.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-bell"/></svg>Near real-time</h4><p class="small">The frontend polls every 5 s (notifications, timetables, rooms, settings…). Simple, works behind any proxy, no WebSocket server needed.</p></div>
+  </div>
+</section>
+
+<!-- ============================ 5. FRONTEND ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 5</div>
+  <h2><span class="num">5</span>Frontend in detail</h2>
+  <p class="lead">A React single-page application. After login, <code>App.jsx</code> opens the portal matching the user's role. All portals share the same layout (left sidebar on desktop, drawer on mobile) and the same data store.</p>
+
+  <h3><svg class="ico"><use href="#i-file"/></svg>Key files (<code>Pedagogie-R2/src/</code>)</h3>
+  <table>
+    <tr><th style="width:27%">File</th><th>Responsibility</th></tr>
+    <tr><td><code>main.jsx</code> · <code>App.jsx</code></td><td>Entry point, providers (language, data), role-based routing, session restore.</td></tr>
+    <tr><td><code>Login.jsx</code></td><td>Matricule + password login against the API, offline login with demo accounts.</td></tr>
+    <tr><td><code>AppData.jsx</code></td><td>The data layer: React Context holding sessions, rooms, absences, notifications, settings…; 5 s polling; every action (e.g. <code>submitTeacherWeeklyReport</code>, <code>createRoom</code>) calls the API and falls back to a local computation when offline. Applies the active time grid to <code>TIME_SLOTS</code>.</td></tr>
+    <tr><td><code>services/api.js</code></td><td>Single HTTP client: base URL, JWT header, JSON / multipart, file downloads (PDF, ICS), error mapping.</td></tr>
+    <tr><td><code>Dashboard.jsx</code> (A1), <code>TeacherDashboard.jsx</code> (A2), <code>DepartmentDashboard.jsx</code> (N1), <code>DeanDashboard.jsx</code> (N2), <code>RectorDashboard.jsx</code> (N3)</td><td>The five role portals.</td></tr>
+    <tr><td><code>PortalShared.jsx</code></td><td>Shared UI: header, sidebar navigation, mobile drawer, notification centre, notices, form styles, notification deep-linking (<code>useNotificationNavigation</code>).</td></tr>
+    <tr><td><code>ReportsPanels.jsx</code> · <code>WishesPanels.jsx</code> · <code>Messaging.jsx</code> · <code>ProgresGrades.jsx</code> · <code>AuditJournal.jsx</code></td><td>Feature panels reused by several portals (reports and stats, wishes M0, messaging, read-only grades, audit log).</td></tr>
+    <tr><td><code>i18n.jsx</code> · <code>autoTranslate.js</code> · <code>i18nPhrases.js</code></td><td>Language switcher FR / AR / EN, RTL for Arabic, and a DOM translator that replaces French text with the matching phrase or pattern (about 1,500 entries).</td></tr>
+    <tr><td><code>analytics.js</code> · <code>wishLogic.js</code></td><td>Pure functions shared with the backend.</td></tr>
+  </table>
+
+  <div class="grid2" style="margin-top:10px">
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-globe"/></svg>How translation works</h4>
+      <p class="small">Components are written in French. <code>autoTranslate.js</code> watches the DOM and translates each text node and the <code>placeholder</code>, <code>title</code>, <code>aria-label</code> and <code>alt</code> attributes using <code>[fr, en, ar]</code> entries. Patterns with <code>{}</code> handle dynamic values, e.g. <code>"Reçu le {}"</code> → <code>"Received on {0}"</code>. Arabic switches the page to <code>dir="rtl"</code>.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-monitor"/></svg>Design system</h4>
+      <p class="small">"Flat Clean SaaS" in UBMA colours: white cards, 1px <code>#E2E8F0</code> borders, <b>no shadows</b>, green <code>#006633</code> for actions, red <code>#C8102E</code> for alerts. Responsive down to 360 px wide, WCAG AA contrast, keyboard navigation and visible focus.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-wifi-off"/></svg>Offline pattern</h4>
+      <p class="small">Every action follows the same shape: <code>online(() =&gt; api.x())</code>. If the backend answers, its data wins; if it is unreachable, <code>{ offline: true }</code> is returned and the same rule is computed locally, so demos never break.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-phone"/></svg>Camera QR scan</h4>
+      <p class="small">The student portal opens the camera (<code>getUserMedia</code>), decodes frames with jsQR and posts the token to the API. Camera access requires HTTPS, which is why Vite runs with a self-signed certificate on the LAN.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 6. BACKEND ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 6</div>
+  <h2><span class="num">6</span>Backend in detail</h2>
+  <p class="lead">An Express REST API in <code>backend/src/</code>. Every route is protected by authentication and a role whitelist; the business rules of the specification are enforced here, never only in the UI.</p>
+
+  <h3><svg class="ico"><use href="#i-server"/></svg>Request lifecycle</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 120" font-family="Segoe UI, Arial" font-size="11">
+      <defs><marker id="ar4" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker></defs>
+      <g text-anchor="middle">
+        <rect x="5" y="30" width="92" height="50" rx="8" fill="#dbeafe"/><text x="51" y="52" font-weight="700" fill="#1d4ed8">Request</text><text x="51" y="67" font-size="9.5" fill="#1d4ed8">Bearer JWT</text>
+        <rect x="112" y="30" width="92" height="50" rx="8" fill="#eef7f2"/><text x="158" y="52" font-weight="700">requireAuth</text><text x="158" y="67" font-size="9.5">verify token → 401</text>
+        <rect x="219" y="30" width="92" height="50" rx="8" fill="#eef7f2"/><text x="265" y="52" font-weight="700">requireRole</text><text x="265" y="67" font-size="9.5">whitelist → 403</text>
+        <rect x="326" y="30" width="92" height="50" rx="8" fill="#eef7f2"/><text x="372" y="52" font-weight="700">scope</text><text x="372" y="67" font-size="9.5">own department</text>
+        <rect x="433" y="30" width="92" height="50" rx="8" fill="#fff" stroke="#0f172a"/><text x="479" y="52" font-weight="700">validation</text><text x="479" y="67" font-size="9.5">RG rules → 400/409</text>
+        <rect x="540" y="30" width="92" height="50" rx="8" fill="#fff" stroke="#0f172a"/><text x="586" y="52" font-weight="700">db write</text><text x="586" y="67" font-size="9.5">insert / update</text>
+        <rect x="647" y="30" width="108" height="50" rx="8" fill="#006633"/><text x="701" y="52" font-weight="700" fill="#fff">audit + notify</text><text x="701" y="67" font-size="9.5" fill="#d6ece0">→ JSON response</text>
+      </g>
+      <g stroke="#006633" stroke-width="2" marker-end="url(#ar4)">
+        <line x1="97" y1="55" x2="108" y2="55"/><line x1="204" y1="55" x2="215" y2="55"/><line x1="311" y1="55" x2="322" y2="55"/><line x1="418" y1="55" x2="429" y2="55"/><line x1="525" y1="55" x2="536" y2="55"/><line x1="632" y1="55" x2="643" y2="55"/>
+      </g>
+      <text x="380" y="105" text-anchor="middle" font-size="10" fill="#64748b">Errors return a clear French message: 400 invalid input · 401 not logged in · 403 forbidden / other department · 404 not found · 405 grades read-only · 409 business conflict</text>
+    </svg>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-file"/></svg>Main modules</h3>
+  <table>
+    <tr><th style="width:24%">File</th><th>What it does</th></tr>
+    <tr><td><code>server.js</code></td><td>Builds the Express app, mounts routes under <code>/api</code>, Swagger at <code>/docs</code>, health check, error handler, starts the scheduler.</td></tr>
+    <tr><td><code>auth.js</code></td><td>JWT issue/verify, <code>requireAuth</code>, <code>requireRole</code>, role list.</td></tr>
+    <tr><td><code>db.js</code> · <code>supabase.js</code></td><td>In-memory collections with <code>list / find / insert / update / remove</code>; persistence to Supabase (queue + diff), Firestore or JSON.</td></tr>
+    <tr><td><code>scope.js</code> · <code>rooms.js</code></td><td>Department isolation helpers (<code>ownsPromo</code>, <code>scopeByPromo</code>) and room allocation / live availability.</td></tr>
+    <tr><td><code>analytics.js</code></td><td>Pure logic: <code>sessionConflict</code> (RG-04 to RG-07), weekly report, statistics, room occupancy, time-grid generator, faculty coverage.</td></tr>
+    <tr><td><code>settings.js</code></td><td>Department P-00 settings: absence threshold, CM counting, TD/TP weights, reference loads, time grid (normal / Ramadan).</td></tr>
+    <tr><td><code>qr.js</code></td><td>Signed QR tokens (HMAC-SHA256), 20 s validity, previous tokens revoked at each renewal.</td></tr>
+    <tr><td><code>scheduler.js</code></td><td>Runs every 60 s: teacher-absence detection (RG-14), weekly report reminders.</td></tr>
+    <tr><td><code>weeklyFlow.js</code></td><td>Weekly report circuit A2 → N1 → N2 (submission, forwarding).</td></tr>
+    <tr><td><code>audit.js</code> · <code>idempotency.js</code></td><td>Audit trail (who, when, what, why) and <code>Idempotency-Key</code> replay protection for PROGRES transmissions.</td></tr>
+    <tr><td><code>pdfLayout.js</code> · <code>routes/exports.js</code></td><td>PDF layout with UBMA header, vector tables, PDF/ICS/CSV exports.</td></tr>
+    <tr><td><code>seed.js</code> · <code>seedKit.js</code></td><td>Demo dataset (2 departments, 58 students, teachers, timetables, absences, reports); idempotent extensions run at each start.</td></tr>
+  </table>
+</section>
+
+<!-- ============================ 7. DATA ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 7</div>
+  <h2><span class="num">7</span>Data model and storage</h2>
+  <p class="lead">Data is organised as <b>30 document collections</b> (JSON objects with an <code>id</code>). In Supabase they are stored in one table <code>pui_documents(collection, id, data jsonb)</code> protected by Row Level Security; the API is the only client.</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 760 300" font-family="Segoe UI, Arial" font-size="11">
+      <g font-size="10.5">
+        <rect x="10" y="10" width="178" height="135" rx="10" fill="#eef7f2" stroke="#b3d9c4"/>
+        <text x="99" y="30" text-anchor="middle" font-weight="700" fill="#006633">Organisation</text>
+        <text x="24" y="52">users (all roles)</text><text x="24" y="70">faculties · departments</text><text x="24" y="88">levels (promos) · groups</text><text x="24" y="106">modules · rooms</text><text x="24" y="124">meta (settings, markers)</text>
+
+        <rect x="200" y="10" width="178" height="135" rx="10" fill="#fff" stroke="#e2e8f0"/>
+        <text x="289" y="30" text-anchor="middle" font-weight="700">Timetable (M1)</text>
+        <text x="214" y="52">sessions (EDT)</text><text x="214" y="70">examSessions (EMD)</text><text x="214" y="88">makeups (rattrapages)</text><text x="214" y="106">suggestedEdts</text><text x="214" y="124">transmissions</text>
+
+        <rect x="390" y="10" width="178" height="135" rx="10" fill="#fff" stroke="#e2e8f0"/>
+        <text x="479" y="30" text-anchor="middle" font-weight="700">Attendance (M2 / M3)</text>
+        <text x="404" y="52">qrSessions · rollCalls</text><text x="404" y="70">attendance</text><text x="404" y="88">absences · absenceNotices</text><text x="404" y="106">teacherAbsences</text><text x="404" y="124">exclusions</text>
+
+        <rect x="580" y="10" width="170" height="135" rx="10" fill="#fff" stroke="#e2e8f0"/>
+        <text x="665" y="30" text-anchor="middle" font-weight="700">Loads (M0)</text>
+        <text x="594" y="52">wishes</text><text x="594" y="70">moduleAssignments</text><text x="594" y="88">weeklyReports</text><text x="594" y="106">grades (PROGRES copy,</text><text x="594" y="120">read-only)</text>
+
+        <rect x="10" y="158" width="368" height="62" rx="10" fill="#fff" stroke="#e2e8f0"/>
+        <text x="194" y="178" text-anchor="middle" font-weight="700">Communication (M4)</text>
+        <text x="24" y="200">notifications · messages · announcements · resources</text>
+
+        <rect x="390" y="158" width="360" height="62" rx="10" fill="#fff" stroke="#e2e8f0"/>
+        <text x="570" y="178" text-anchor="middle" font-weight="700">Traceability &amp; safety</text>
+        <text x="404" y="200">audit (RG-16) · idempotency (PROGRES replay)</text>
+      </g>
+      <rect x="10" y="236" width="740" height="56" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="380" y="258" text-anchor="middle" font-weight="700">Key relations</text>
+      <text x="380" y="278" text-anchor="middle" font-size="10" fill="#475569">level.department → department · session (promo, group, module, room, teacher, day, slot) · absence → student + session · room.departments[] (allocated by the dean) · settings::&lt;Department&gt; in meta</text>
+    </svg>
+    <div class="caption">Figure 3 — Collections grouped by module. A full Mermaid ERD is in <code>docs/database-schema.md</code>.</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-db"/></svg>Storage selection (automatic)</h4>
+      <ol class="small" style="margin:0; padding-left:16px">
+        <li><code>DATABASE_URL</code> set → Supabase via PostgreSQL driver (<code>pg</code>), schema created automatically.</li>
+        <li><code>SUPABASE_URL</code> + <code>SUPABASE_SECRET_KEY</code> → Supabase via REST (run <code>backend/supabase/schema.sql</code> once). Publishable/anon keys are refused.</li>
+        <li>Firebase variables → Firestore.</li>
+        <li>Nothing set → <code>backend/data/db.json</code> (zero configuration).</li>
+      </ol>
+      <p class="small muted" style="margin:4px 0 0">On first connection to an empty Supabase table, the existing <code>db.json</code> is imported.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-clock"/></svg>Why in-memory + write-through?</h4>
+      <p class="small">Reads are instant (the dataset of one faculty fits easily in memory), business checks such as conflict detection scan collections without extra queries, and the same code works with three storage engines. Writes are queued and diffed so only changed documents are sent to Supabase.</p>
+      <p class="small muted" style="margin:0">Trade-off: one API instance at a time (fine for a faculty-level deployment and the hackathon).</p>
+    </div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-moon"/></svg>Time slots: positions, not hours</h3>
+  <p class="small">A session stores the <b>position</b> of its slot (<code>"08:00"</code> = 1st session, <code>"09:30"</code> = 2nd…). The department's time grid (P-00) decides the real hours: normal grid 08:00–17:30 with 1h30 sessions and a 12:30–13:00 break, or Ramadan grid with 1h15 sessions and no break. Switching to Ramadan therefore re-times the whole timetable instantly without moving any session.</p>
+</section>
+
+<!-- ============================ 8. SECURITY ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 8</div>
+  <h2><span class="num">8</span>Security</h2>
+  <p class="lead">Security is enforced on the server. The UI hides what a role cannot do, but the API refuses it anyway; 107 automated tests verify these refusals.</p>
+
+  <div class="grid2">
+    <div class="card"><h4><svg class="ico"><use href="#i-key"/></svg>Authentication</h4><p class="small">Login with matricule + password; passwords hashed with <b>bcrypt</b>. The API returns a <b>JWT</b> (signed with <code>JWT_SECRET</code>, 8 h by default) sent as <code>Authorization: Bearer …</code> on every call.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-shield"/></svg>Authorisation (RBAC)</h4><p class="small">Each route declares the roles allowed (<code>requireRole("N1")</code>…). Anything else → <code>403</code>. The rector is read-only by a global guard (writes refused except messaging).</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-building"/></svg>Department isolation (RG-03)</h4><p class="small">A head of department only sees and changes promos, sessions, absences, rooms and requests of <i>their own</i> department. Checked in <code>scope.js</code> on every relevant route; cross-department access → <code>403</code>.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-qr"/></svg>Anti-fraud QR (RG-10)</h4><p class="small">QR tokens are signed with <b>HMAC-SHA256</b>, valid <b>20 s</b>, and every renewal revokes the previous ones, so a photo sent to a friend expires quickly. A scan is accepted only for a student enrolled in that session, once.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-lock"/></svg>Grades read-only</h4><p class="small">PROGRES is the only source of grades. <code>GET /api/progres/grades</code> is scoped by role; any POST/PUT/PATCH/DELETE on grades returns <code>405</code>.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-file"/></svg>Uploads</h4><p class="small">Multer with a <b>20 MB</b> limit and file-type filtering (PDF, Office, images, MP4 for resources). Protected downloads: a student not enrolled gets the exact message <i>"Accès refusé : vous n'êtes pas inscrit à ce module"</i>.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-clock"/></svg>Traceability (RG-16)</h4><p class="small">Every change to a published timetable, closed roll call, assignment, room allocation or setting is written to <code>audit</code> with author, role, time, target and reason. Changes after publication require a reason (≥ 4 characters).</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-key"/></svg>Secrets &amp; idempotency</h4><p class="small">Secrets live in <code>.env</code> files that are git-ignored. PROGRES transmissions require an <code>Idempotency-Key</code>: a replay returns the original answer instead of sending twice.</p></div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-shield"/></svg>Who can do what (extract)</h3>
+  <table class="small">
+    <tr><th>Action</th><th>A1</th><th>A2</th><th>N1</th><th>N2</th><th>N3</th></tr>
+    <tr><td>Create / edit timetable sessions and exams</td><td>—</td><td>—</td><td><span class="pill g">own dept</span></td><td>—</td><td>—</td></tr>
+    <tr><td>Create rooms, allocate rooms to departments</td><td>—</td><td>—</td><td>—</td><td><span class="pill g">yes</span></td><td>—</td></tr>
+    <tr><td>Open roll call / show QR</td><td>—</td><td><span class="pill g">yes</span></td><td><span class="pill g">yes</span></td><td>—</td><td>—</td></tr>
+    <tr><td>Scan QR, upload justification</td><td><span class="pill g">yes</span></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>Submit weekly report / forward to dean</td><td>—</td><td><span class="pill g">submit</span></td><td><span class="pill g">forward</span></td><td><span class="pill n">read</span></td><td><span class="pill n">read</span></td></tr>
+    <tr><td>Change P-00 settings (threshold, grid…)</td><td>—</td><td>—</td><td><span class="pill g">own dept</span></td><td>—</td><td>—</td></tr>
+    <tr><td>Read grades (PROGRES)</td><td><span class="pill n">own</span></td><td><span class="pill n">modules</span></td><td><span class="pill n">dept</span></td><td>—</td><td><span class="pill n">all</span></td></tr>
+    <tr><td>Write grades</td><td colspan="5"><span class="pill r">never — 405 for everyone</span></td></tr>
+  </table>
+</section>
+
+<!-- ============================ 9. WORKFLOWS ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 9</div>
+  <h2><span class="num">9</span>Key workflows</h2>
+
+  <h3><svg class="ico"><use href="#i-qr"/></svg>QR attendance (M2, RG-09 / RG-10)</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 210" font-family="Segoe UI, Arial" font-size="10.5">
+      <defs><marker id="ar5" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0f172a"/></marker></defs>
+      <g text-anchor="middle" font-weight="700">
+        <rect x="40" y="8" width="130" height="28" rx="6" fill="#dbeafe"/><text x="105" y="27" fill="#1d4ed8">Teacher (A2)</text>
+        <rect x="315" y="8" width="130" height="28" rx="6" fill="#006633"/><text x="380" y="27" fill="#fff">API</text>
+        <rect x="590" y="8" width="130" height="28" rx="6" fill="#dbeafe"/><text x="655" y="27" fill="#1d4ed8">Student (A1)</text>
+      </g>
+      <g stroke="#cbd5e1" stroke-dasharray="4 4"><line x1="105" y1="36" x2="105" y2="205"/><line x1="380" y1="36" x2="380" y2="205"/><line x1="655" y1="36" x2="655" y2="205"/></g>
+      <g stroke="#0f172a" marker-end="url(#ar5)">
+        <line x1="105" y1="58" x2="375" y2="58"/>
+        <line x1="380" y1="82" x2="110" y2="82"/>
+        <line x1="650" y1="112" x2="385" y2="112"/>
+        <line x1="380" y1="140" x2="650" y2="140"/>
+        <line x1="105" y1="172" x2="375" y2="172"/>
+      </g>
+      <g text-anchor="middle">
+        <text x="240" y="53">open roll call → POST /attendance/sessions/:id/qr</text>
+        <text x="240" y="77">signed token (HMAC, 20 s) — screen refreshes it</text>
+        <text x="518" y="107">camera scan → POST /attendance/scan (token)</text>
+        <text x="518" y="135">✓ present (enrolled, once) · ✗ expired / other group</text>
+        <text x="240" y="167">close roll call → absences created for non-scanned</text>
+        <text x="518" y="196" fill="#991b1b">threshold reached → warning; exceeded → alert to student + head</text>
+      </g>
+    </svg>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-file"/></svg>Weekly teacher report (A2 → N1 → N2)</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 120" font-family="Segoe UI, Arial" font-size="10.5">
+      <defs><marker id="ar6" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker></defs>
+      <g text-anchor="middle">
+        <rect x="10" y="20" width="200" height="70" rx="10" fill="#dbeafe"/><text x="110" y="42" font-weight="700" fill="#1d4ed8">Teacher (A2)</text><text x="110" y="60">"Send my report to the head"</text><text x="110" y="76" font-size="9.5">POST /reports/weekly/submit</text>
+        <rect x="280" y="20" width="200" height="70" rx="10" fill="#dcfce7"/><text x="380" y="42" font-weight="700" fill="#166534">Head of dept (N1)</text><text x="380" y="60">"Received on…" / "Awaiting teacher"</text><text x="380" y="76" font-size="9.5">POST /reports/weekly/forward</text>
+        <rect x="550" y="20" width="200" height="70" rx="10" fill="#fef3c7"/><text x="650" y="42" font-weight="700" fill="#92400e">Dean (N2)</text><text x="650" y="60">one card per department</text><text x="650" y="76" font-size="9.5">read-only · PDF per department</text>
+      </g>
+      <g stroke="#006633" stroke-width="2" marker-end="url(#ar6)"><line x1="210" y1="55" x2="275" y2="55"/><line x1="480" y1="55" x2="545" y2="55"/></g>
+      <text x="380" y="112" text-anchor="middle" font-size="9.5" fill="#64748b">The head can no longer create a report for themselves (/send → 403). Notifications deep-link to the right screen; the head is never notified of their own forward.</text>
+    </svg>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-cal"/></svg>Building a timetable (M1)</h3>
+  <div class="diagram">
+    <svg viewBox="0 0 760 92" font-family="Segoe UI, Arial" font-size="10.5">
+      <defs><marker id="ar7" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#006633"/></marker></defs>
+      <g text-anchor="middle">
+        <rect x="5" y="15" width="135" height="56" rx="8" fill="#fef3c7"/><text x="72" y="38" font-weight="700" fill="#92400e">Dean allocates</text><text x="72" y="54">rooms → departments</text>
+        <rect x="157" y="15" width="135" height="56" rx="8" fill="#eef7f2"/><text x="224" y="38" font-weight="700">Head picks slot</text><text x="224" y="54">live room status</text>
+        <rect x="309" y="15" width="135" height="56" rx="8" fill="#eef7f2"/><text x="376" y="38" font-weight="700">Checks on save</text><text x="376" y="54">RG-04 → RG-07, R13</text>
+        <rect x="461" y="15" width="135" height="56" rx="8" fill="#eef7f2"/><text x="528" y="38" font-weight="700">Publish</text><text x="528" y="54">level locked (E-06)</text>
+        <rect x="613" y="15" width="142" height="56" rx="8" fill="#006633"/><text x="684" y="38" font-weight="700" fill="#fff">Notify</text><text x="684" y="54" fill="#d6ece0">students &amp; teachers</text>
+      </g>
+      <g stroke="#006633" stroke-width="2" marker-end="url(#ar7)"><line x1="140" y1="43" x2="153" y2="43"/><line x1="292" y1="43" x2="305" y2="43"/><line x1="444" y1="43" x2="457" y2="43"/><line x1="596" y1="43" x2="609" y2="43"/></g>
+      <text x="380" y="88" text-anchor="middle" font-size="9.5" fill="#64748b">After publication, any change needs a reason, is audited and notifies the affected group and teacher.</text>
+    </svg>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h4><svg class="ico"><use href="#i-clock"/></svg>Teacher absence (M3, RG-14)</h4><p class="small">Every minute the scheduler looks for sessions that started 15+ minutes ago with no roll call open → creates a "presumed" teacher absence and notifies the head immediately. The head confirms or lifts it; a make-up session clears it.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-cal"/></svg>Make-up session (W4)</h4><p class="small">Teacher requests a date, slot and room → head approves (conflicts re-checked) → a dated session is added to the timetable → students of the group are notified.</p></div>
+  </div>
+</section>
+
+<!-- ============================ 10. RULES ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 10</div>
+  <h2><span class="num">10</span>Business rules cheat sheet</h2>
+  <p class="lead">The specification numbers its rules RG-01 to RG-22. Knowing the main ones lets you answer "how does the system decide…?" questions.</p>
+  <table class="small">
+    <tr><th style="width:9%">Rule</th><th style="width:25%">Name</th><th>What the system does</th></tr>
+    <tr><td><b>RG-01</b></td><td>Teaching week</td><td>Sunday to Thursday.</td></tr>
+    <tr><td><b>RG-02</b></td><td>Time grid</td><td>Set by the head: start/end, session length, lunch break; normal grid and Ramadan grid.</td></tr>
+    <tr><td><b>RG-03</b></td><td>Organisation</td><td>Faculties → departments → specialties → sections → groups; CM per section, TD/TP per group; the head manages only their own department.</td></tr>
+    <tr><td><b>RG-04</b></td><td>Teacher conflict <span class="pill r">blocking</span></td><td>A teacher cannot have two overlapping sessions, even across two departments.</td></tr>
+    <tr><td><b>RG-05</b></td><td>Rooms &amp; room conflict <span class="pill r">blocking</span></td><td>The dean allocates rooms to departments; a head only uses allocated rooms; no double booking (checked faculty-wide) and no booking during R13 maintenance.</td></tr>
+    <tr><td><b>RG-06</b></td><td>Group conflict <span class="pill r">blocking</span></td><td>A group cannot have two sessions at once; a CM or section exam blocks all groups of the section.</td></tr>
+    <tr><td><b>RG-07</b></td><td>Capacity &amp; room type <span class="pill r">blocking</span></td><td>Headcount ≤ capacity; CM → amphitheatre, TD → TD room, TP → lab.</td></tr>
+    <tr><td><b>RG-08</b></td><td>Warnings <span class="pill a">non-blocking</span></td><td>Too many sessions in a day, slot declared unavailable, overlap for an indebted student.</td></tr>
+    <tr><td><b>RG-09</b></td><td>Roll-call window</td><td>Opens at session start, scannable until +15 min, closed by the teacher.</td></tr>
+    <tr><td><b>RG-10</b></td><td>QR validity</td><td>Renewed every 20 s; accepted only for an enrolled student, once.</td></tr>
+    <tr><td><b>RG-11</b></td><td>Absence counting</td><td>Head ticks which modules count, and whether CM absences count (off by default). Only unjustified absences count.</td></tr>
+    <tr><td><b>RG-12</b></td><td>Absence threshold</td><td>5 by default: warning at the 5th, alert to student and head at the 6th.</td></tr>
+    <tr><td><b>RG-13</b></td><td>Justification deadline</td><td>3 working days; an accepted justification removes the absence and recomputes alerts.</td></tr>
+    <tr><td><b>RG-14</b></td><td>Teacher absence detection</td><td>No roll call 15 min after start → "presumed absent", head notified.</td></tr>
+    <tr><td><b>RG-15</b></td><td>Weekly teaching load</td><td>(CM + TD × weight TD + TP × weight TP) × 1.5 h; weights set by the head.</td></tr>
+    <tr><td><b>RG-16</b></td><td>Traceability</td><td>Changes to published timetables, closed roll calls, assignments, room allocations and settings are time-stamped with author and reason.</td></tr>
+    <tr><td><b>RG-17</b></td><td>Wish form</td><td>At least 3 ranked choices per permanent teacher.</td></tr>
+    <tr><td><b>RG-18</b></td><td>Reference load</td><td>Reference weekly hours per grade; under/over-load shown at assignment.</td></tr>
+    <tr><td><b>RG-21</b></td><td>Indebted students</td><td>Stay in their group and are enrolled individually in the module they owe in another group; overlaps raise a warning.</td></tr>
+    <tr><td><b>RG-22</b></td><td>Contract teachers</td><td>No wish form; assigned directly to uncovered needs.</td></tr>
+  </table>
+  <p class="small muted" style="margin-top:4px">Codes E-xx (e.g. E-02 exam conflicts, E-06 publication lock) and P-xx (P-00 department settings, P-02 QR roll call) refer to screens/requirements of the same specification.</p>
+</section>
+
+<!-- ============================ 11. TESTING ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 11</div>
+  <h2><span class="num">11</span>Testing and quality</h2>
+
+  <div class="grid3">
+    <div class="card green"><h4><svg class="ico"><use href="#i-test"/></svg>107 backend tests</h4><p class="small"><code>backend/test/security.test.js</code>, run with <code>npm --prefix backend test</code> (Node's built-in <code>node:test</code>). Each run uses a temporary database, never the real one.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-monitor"/></svg>End-to-end checks</h4><p class="small">Scripts drive a headless Microsoft Edge through the DevTools protocol: log in as each role, click through flows, check French/Arabic text, no horizontal overflow at 360 px, no console errors, screenshots.</p></div>
+    <div class="card"><h4><svg class="ico"><use href="#i-code"/></svg>Build check</h4><p class="small"><code>npm --prefix Pedagogie-R2 run build</code> must succeed with zero errors before every commit.</p></div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-check"/></svg>What the test suites cover</h3>
+  <table class="small">
+    <tr><th>Area</th><th>Examples of what is asserted</th></tr>
+    <tr><td>Authentication &amp; RBAC</td><td>401 without token, 403 for the wrong role, rector writes refused.</td></tr>
+    <tr><td>Department isolation</td><td>The Maths head cannot read or edit Informatique sessions, absences or rooms.</td></tr>
+    <tr><td>Timetable conflicts</td><td>RG-04 across departments, RG-05 on shared rooms, RG-06, RG-07, R13 maintenance, publication lock.</td></tr>
+    <tr><td>Attendance &amp; QR</td><td>Expired/revoked tokens, wrong group, double scan, thresholds and notices.</td></tr>
+    <tr><td>Grades</td><td>Read scope by role, 405 on every write.</td></tr>
+    <tr><td>Idempotency</td><td>Same <code>Idempotency-Key</code> → same answer, no duplicate.</td></tr>
+    <tr><td>Weekly reports</td><td>A2 submits, N1 receives and forwards, N2 sees per department, no self-notification.</td></tr>
+    <tr><td>Rooms &amp; time grid</td><td>Dean creates/allocates rooms, live availability, Ramadan grid, invalid grids rejected.</td></tr>
+    <tr><td>Faculty coverage</td><td>Departments → promos → modules, "missing teacher" until assigned or scheduled.</td></tr>
+    <tr><td>Exports</td><td>PDF/CSV endpoints return files only to allowed roles.</td></tr>
+  </table>
+
+  <h3><svg class="ico"><use href="#i-file"/></svg>Documentation</h3>
+  <ul class="tight small">
+    <li><b>Swagger UI</b> at <code>http://localhost:8000/docs</code> — try every endpoint in the browser.</li>
+    <li><code>backend/docs/openapi.yaml</code> (source) and <code>docs/openapi.yaml</code> (exported with <code>npm --prefix backend run openapi</code>).</li>
+    <li><code>docs/database-schema.md</code> — Mermaid ERD, collections and RBAC notes. <code>README.md</code> — setup and features.</li>
+  </ul>
+</section>
+
+<!-- ============================ 12. RUN ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 12</div>
+  <h2><span class="num">12</span>Running, configuring and deploying</h2>
+
+  <div class="grid2">
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-code"/></svg>Local development</h4>
+      <p class="small mono" style="display:block; white-space:pre-line; padding:6px 8px">npm install            # root, backend, frontend
+cd backend &amp;&amp; npm run dev      # API on :8000 (watch mode)
+cd Pedagogie-R2 &amp;&amp; npm run dev # app on :3000 (HTTPS)</p>
+      <ul class="tight small" style="margin-top:4px">
+        <li>App: <code>https://localhost:3000</code> (and the LAN IP for phones).</li>
+        <li>API: <code>http://localhost:8000/api</code>, health: <code>/api/health</code>.</li>
+        <li>Docs: <code>http://localhost:8000/docs</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-docker"/></svg>Docker</h4>
+      <p class="small mono" style="display:block; padding:6px 8px">docker compose up</p>
+      <p class="small">Two <code>node:22-alpine</code> containers: backend (port 8000, health check) and frontend (port 3000). Environment variables are passed through from the host.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-key"/></svg>Configuration (<code>backend/.env</code>)</h4>
+      <table class="small">
+        <tr><td><code>PORT</code></td><td>API port (8000)</td></tr>
+        <tr><td><code>JWT_SECRET</code> / <code>JWT_EXPIRES_IN</code></td><td>Token signing key / lifetime (8h)</td></tr>
+        <tr><td><code>QR_SECRET</code> / <code>QR_TTL_SECONDS</code></td><td>QR signing key / lifetime (20)</td></tr>
+        <tr><td><code>FRONTEND_ORIGIN</code></td><td>Allowed CORS origin</td></tr>
+        <tr><td><code>DATABASE_URL</code></td><td>Supabase PostgreSQL URI</td></tr>
+        <tr><td><code>SUPABASE_URL</code> + <code>SUPABASE_SECRET_KEY</code></td><td>Supabase REST mode</td></tr>
+        <tr><td><code>FIREBASE_*</code></td><td>Firestore mode</td></tr>
+        <tr><td><code>SCHEDULER_INTERVAL_MS</code></td><td>Scheduler tick (60000)</td></tr>
+      </table>
+      <p class="small muted" style="margin:4px 0 0">Template: <code>backend/.env.example</code>. Never commit a real <code>.env</code>.</p>
+    </div>
+    <div class="card">
+      <h4><svg class="ico"><use href="#i-db"/></svg>Data commands</h4>
+      <p class="small mono" style="display:block; white-space:pre-line; padding:6px 8px">npm --prefix backend run seed        # create demo data if empty
+npm --prefix backend run seed:reset  # wipe and re-seed
+npm --prefix backend test            # 107 tests
+npm --prefix backend run openapi     # export API spec
+npm --prefix Pedagogie-R2 run build  # production build</p>
+      <h4 style="margin-top:6px"><svg class="ico"><use href="#i-git"/></svg>Git workflow</h4>
+      <p class="small" style="margin:0">One commit per finished feature after tests + build pass, then push to GitHub. <code>backend/data</code> and <code>.env</code> files are never committed.</p>
+    </div>
+  </div>
+
+  <h3><svg class="ico"><use href="#i-users"/></svg>Demo accounts (password <code>demo1234</code>)</h3>
+  <table class="small">
+    <tr><th>Role</th><th>Matricule</th><th>Who</th></tr>
+    <tr><td>A1 Student</td><td><code>202331045891</code> · <code>202331045892</code> · <code>202331047001</code> (Maths)</td><td>Licence 3 students, groups 1 / 2</td></tr>
+    <tr><td>A2 Teacher</td><td><code>ENS-2026-01</code> · <code>ENS-2026-05</code></td><td>Dr. Amine Benali · Pr. Yacine Boudjema (teaches in two departments)</td></tr>
+    <tr><td>N1 Head</td><td><code>DEPT-2026-01</code> · <code>DEPT-2026-02</code></td><td>Informatique (Pr. Karim Mansouri) · Mathématiques (Pr. Leila Hamdi)</td></tr>
+    <tr><td>N2 Dean</td><td><code>FAC-2026-01</code></td><td>Faculté des Sciences</td></tr>
+    <tr><td>N3 Rector</td><td><code>REC-2026-01</code></td><td>Rectorate (read-only)</td></tr>
+  </table>
+</section>
+
+<!-- ============================ 13. Q&A ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 13</div>
+  <h2><span class="num">13</span>Answering technical questions</h2>
+  <p class="lead">Short, accurate answers to the questions a jury, a supervisor or a developer is most likely to ask.</p>
+
+  <div class="qa-grid">
+  <div class="qa"><b>What is the architecture?</b>A React single-page app (Vite, Tailwind) talking JSON over HTTPS to a stateless Node.js/Express REST API. The API keeps data in memory and writes through to Supabase PostgreSQL (or Firestore, or a local JSON file).</div>
+  <div class="qa"><b>Why JavaScript on both sides?</b>One language for the whole team, and the business logic (<code>analytics.js</code>) is literally shared: the same conflict and statistics code runs on the server and in the browser for offline mode.</div>
+  <div class="qa"><b>How do you prevent timetable conflicts?</b>Every save goes through <code>sessionConflict</code> on the server: teacher (RG-04, across departments), room (RG-05, faculty-wide, allocated rooms only, R13 maintenance), group (RG-06, CM blocks the whole section), capacity and room type (RG-07). A conflict returns HTTP 409 with an explanation, and the editor shows live room status before saving.</div>
+  <div class="qa"><b>How is QR attendance protected against cheating?</b>The token is signed with HMAC-SHA256, lives 20 seconds, previous tokens are revoked at each renewal, the student must be enrolled in that session, and can scan only once. Scanning uses the camera only (no code to type).</div>
+  <div class="qa"><b>How is access controlled?</b>JWT authentication, then a role whitelist on each route (RBAC), then department scoping for heads. The UI hides forbidden actions but the server is the real gatekeeper — the tests check 401/403/405 responses.</div>
+  <div class="qa"><b>Can the system modify grades?</b>No. Grades come from PROGRES and are displayed read-only; every write attempt returns 405. This is a non-negotiable rule of the specification.</div>
+  <div class="qa"><b>What happens if the server or the network is down?</b>The frontend switches to offline mode with embedded demo data, including login, and computes the same rules locally, so the demo continues.</div>
+  <div class="qa"><b>How are notifications delivered?</b>Notifications are documents targeted by role, department, promo, group or person. The app polls every 5 s and each notification carries a target tab, so clicking it opens the right screen (deep link).</div>
+  <div class="qa"><b>How does the Ramadan timetable work?</b>Sessions store their slot position; the department's time grid gives the hours. Switching to Ramadan (1h15, no break) re-times the whole timetable at once for students, teachers and the head.</div>
+  <div class="qa"><b>How do you guarantee traceability?</b>An audit entry (author, role, time, target, reason) is written for every sensitive change (RG-16). Changes after publication require a reason and notify the people affected.</div>
+  <div class="qa"><b>Why polling instead of WebSockets?</b>Simpler to build and host in 48 h, works through any proxy, and a 5-second delay is enough for school notifications. WebSockets or Supabase Realtime are a natural next step.</div>
+  <div class="qa"><b>How do you know it works?</b>107 automated backend tests (security, RBAC, business rules), end-to-end browser checks for each role in French and Arabic, and a production build checked before every commit.</div>
+  <div class="qa"><b>What would you improve next?</b>Real PROGRES and R13 integrations instead of mocks, dated sessions for the whole semester (RG-20) driven by the university calendar (RG-19), real-time push, horizontal scaling with the database as the single source of truth.</div>
+  </div>
+</section>
+
+<!-- ============================ 14. GLOSSARY ============================ -->
+<section class="page">
+  <div class="eyebrow">Section 14</div>
+  <h2><span class="num">14</span>Glossary</h2>
+  <table class="small">
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td><b>PUI</b></td><td>Portail Universitaire Intégré — the university's single digital portal.</td></tr>
+    <tr><td><b>R2 Pédagogie</b></td><td>The teaching section of the PUI, managed by the head of department.</td></tr>
+    <tr><td><b>CDC</b></td><td>Cahier des charges — the specification document.</td></tr>
+    <tr><td><b>EDT</b></td><td>Emploi du temps — timetable.</td></tr>
+    <tr><td><b>EMD</b></td><td>Examen de moyenne durée — mid-term exam; the exam plan.</td></tr>
+    <tr><td><b>CM / TD / TP</b></td><td>Cours magistral (lecture, whole section) / travaux dirigés (tutorial, per group) / travaux pratiques (lab, per group).</td></tr>
+    <tr><td><b>Promo / niveau</b></td><td>Year of study (Licence 1–3, Master 1–2), split into groups.</td></tr>
+    <tr><td><b>Matricule</b></td><td>The personal identifier used to log in.</td></tr>
+    <tr><td><b>PROGRES</b></td><td>The national system where grades are entered (read-only in R2).</td></tr>
+    <tr><td><b>R13</b></td><td>The room management reference (availability, maintenance) — mocked in this project.</td></tr>
+    <tr><td><b>Rattrapage</b></td><td>Make-up session replacing a missed one.</td></tr>
+    <tr><td><b>Vœux</b></td><td>Teacher wish form (ranked module choices) for load assignment (M0).</td></tr>
+    <tr><td><b>Vacataire</b></td><td>Contract (non-permanent) teacher.</td></tr>
+    <tr><td><b>Endetté</b></td><td>Indebted student: repeating a module from a previous year.</td></tr>
+    <tr><td><b>Préavis / alerte</b></td><td>Warning at the absence threshold / alert when exceeded.</td></tr>
+    <tr><td><b>JWT</b></td><td>JSON Web Token — signed login token sent with each API call.</td></tr>
+    <tr><td><b>RBAC</b></td><td>Role-Based Access Control.</td></tr>
+    <tr><td><b>HMAC</b></td><td>Keyed hash used to sign QR tokens so they cannot be forged.</td></tr>
+    <tr><td><b>RLS</b></td><td>Row Level Security in PostgreSQL/Supabase.</td></tr>
+    <tr><td><b>SPA</b></td><td>Single-page application: the browser loads the app once and updates the page without full reloads.</td></tr>
+    <tr><td><b>Idempotency</b></td><td>Sending the same request twice has the same effect as once (used for PROGRES transmissions).</td></tr>
+    <tr><td><b>RTL</b></td><td>Right-to-left layout used for Arabic.</td></tr>
+  </table>
+  <div class="footer-note">PUI — R2 Pédagogie · Team technical guide · Université Badji Mokhtar Annaba. For details, read the README, the Swagger UI (<code>/docs</code>) and <code>docs/database-schema.md</code>.</div>
+</section>
+
+</body>
+</html>
