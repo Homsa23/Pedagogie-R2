@@ -1,3 +1,5 @@
+import { ownsStudent, userDepartments } from "../scope.js";
+import { sameDepartment } from "../helpers.js";
 import express from "express";
 import bcrypt from "bcryptjs";
 import { find, list } from "../db.js";
@@ -50,7 +52,16 @@ router.get("/me", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
 });
 
 router.get("/users", requireAuth, requireRole(...SUPERVISION_ROLES), (req, res) => {
-  res.json(list("users").map(publicUser));
+  let users = list("users");
+  // N1 : étudiants de ses spécialités, enseignants de son département (dont ceux partagés).
+  if (req.user.role === "N1") {
+    users = users.filter((item) => {
+      if (item.role === "A1") return ownsStudent(req.user, item.matricule);
+      if (item.role === "A2" || item.role === "N1") return userDepartments(item).some((dep) => sameDepartment(dep, req.user.department));
+      return true;
+    });
+  }
+  res.json(users.map(publicUser));
 });
 
 export default router;

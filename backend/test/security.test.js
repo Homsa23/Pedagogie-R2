@@ -37,6 +37,9 @@ const ACCOUNTS = {
   khelifi: "ENS-2026-09", // Dr. Nadia Khelifi (vœux en attente)
   meziane: "ENS-2026-10", // Pr. Rachid Meziane (vœux en attente)
   n1: "DEPT-2026-01",
+  n1math: "DEPT-2026-02", // Département de Mathématiques
+  shared: "ENS-2026-05", // Pr. Yacine Boudjema — Informatique et Mathématiques
+  indebted: "202331045912", // Cherif Salima — dette chevauchant son EDT
   n2: "FAC-2026-01",
   n3: "REC-2026-01",
 };
@@ -1119,7 +1122,9 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     assert.equal(res.body.totals.absences, 2);
     assert.equal(res.body.totals.absenceHours, 3);
     assert.equal(res.body.totals.toMakeUp, 2);
-    assert.equal(res.body.totals.sessions, 16);
+    // 16 séances de Licence 3 + 3 TD de Licence 2 (groupes des dettes, même département) ;
+    // les séances de Mathématiques de Pr. Boudjema (enseignant partagé) sont exclues.
+    assert.equal(res.body.totals.sessions, 19);
   });
 
   test("POST /api/reports/weekly/send : N1 uniquement, snapshot, notification N1 et audit", async () => {
@@ -1343,21 +1348,23 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
     assert.ok(stats.absence.teachers.missedSessions >= 4);
     assert.equal(stats.absence.teachers.missedHours, stats.absence.teachers.missedSessions * 1.5);
 
-    // Semaine type : 6 CM, 7 TD, 5 TP (18 séances × 1,5 h).
+    // Semaine type du département Informatique : L3 (6 CM, 7 TD, 5 TP) + L2 (3 TD) = 21 séances × 1,5 h.
+    // Les séances du département de Mathématiques ne sont pas comptées.
     const totals = stats.hours.totals;
     assert.deepEqual(
       [totals.CM.hours, totals.TD.hours, totals.TP.hours, totals.rawHours],
-      [9, 10.5, 7.5, 27],
+      [9, 15, 7.5, 31.5],
     );
-    assert.deepEqual([totals.CM.pct, totals.TD.pct, totals.TP.pct], [33.3, 38.9, 27.8]);
-    assert.equal(totals.weightedHours, 20.6); // (6 + 7×0,75 + 5×0,5) × 1,5 = 20,625
+    assert.deepEqual([totals.CM.pct, totals.TD.pct, totals.TP.pct], [28.6, 47.6, 23.8]);
+    assert.equal(totals.weightedHours, 24); // (6 + 10×0,75 + 5×0,5) × 1,5 = 24
     const benali = stats.hours.byTeacher.find((row) => row.label === "Dr. Amine Benali");
     assert.deepEqual([benali.CM.hours, benali.TD.hours, benali.TP.hours, benali.rawHours], [4.5, 3, 1.5, 9]);
     assert.equal(benali.CM.pct, 50);
 
-    // Amphi A : 3 créneaux sur 30 (4,5 h / 45 h) = 10 %.
+    // Amphi A (salle de la faculté, partagée) : 3 créneaux d'Informatique + 1 CM de Mathématiques
+    // = 4 créneaux sur 30 (6 h / 45 h) = 13,3 %.
     const amphi = stats.rooms.rooms.find((room) => room.code === "Amphi A");
-    assert.deepEqual([amphi.reservedSlots, amphi.totalSlots, amphi.reservedHours, amphi.availableHours, amphi.rate], [3, 30, 4.5, 45, 10]);
+    assert.deepEqual([amphi.reservedSlots, amphi.totalSlots, amphi.reservedHours, amphi.availableHours, amphi.rate], [4, 30, 6, 45, 13.3]);
     const s10 = stats.rooms.rooms.find((room) => room.code === "Salle S-10");
     assert.equal(s10.status, "maintenance");
     const active = stats.rooms.rooms.filter((room) => room.status !== "maintenance");
@@ -1620,5 +1627,99 @@ describe("11. Règles du CDC : fenêtre d'appel (RG-09), seuil (RG-12), conflits
     assert.equal((await call("DELETE", "/api/sessions/l2-b", { as: "n1" })).status, 200);
     assert.equal((await call("GET", "/api/sessions/conflicts?promo=Licence%202", { as: "n1" })).body.blocking, 0);
     assert.equal((await call("POST", "/api/sessions/publish", { as: "n1", body: { levelId: "lvl-l2" } })).status, 200);
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("12. Comptes de démo du CDC et isolement par département", () => {
+  const ids = (items) => items.map((item) => item.id);
+
+  test("Comptes exigés : 2 chefs, 1 enseignant dans deux départements, étudiants endettés", () => {
+    const users = list("users");
+    const n1 = users.filter((item) => item.role === "N1");
+    assert.deepEqual(n1.map((item) => item.department).sort(), ["Département Informatique", "Département Mathématiques"]);
+    const shared = users.find((item) => item.matricule === ACCOUNTS.shared);
+    assert.deepEqual(shared.departments, ["Département Informatique", "Département Mathématiques"]);
+    const teachesIn = new Set(list("sessions").filter((item) => item.teacher === shared.name).map((item) => item.promo));
+    assert.ok(teachesIn.has("Licence 3") && teachesIn.has("Licence 3 Mathématiques"), "séances dans les deux départements");
+    const indebted = users.filter((item) => item.indebted);
+    assert.equal(indebted.length, 3);
+    // RG-21 : la dette de Cherif Salima (L2 G1, dimanche 09:30) chevauche son TD d'Algorithmique.
+    const debt = users.find((item) => item.matricule === ACCOUNTS.indebted).debts[0];
+    const debtSession = list("sessions").find((item) => item.id === debt.sessionId);
+    const own = list("sessions").filter((item) => item.promo === "Licence 3" && item.group === "Groupe 1" && !item.date);
+    assert.ok(own.some((item) => item.day === debtSession.day && item.slot === debtSession.slot));
+    assert.equal(users.filter((item) => item.role === "N2").length, 1);
+    assert.equal(users.filter((item) => item.role === "N3").length, 1);
+  });
+
+  test("Historique d'appels du kit : 4, 5, 6 en TD (Réseaux), 7 en matière non comptée, 6 dont 3 en CM", () => {
+    const count = (matricule, module, type) =>
+      list("absences").filter((item) => item.studentMatricule === matricule && item.module === module && (!type || item.type === type) && item.id.startsWith("abs-kit")).length;
+    assert.equal(count("202331045923", "Réseaux", "TD"), 4);
+    assert.equal(count("202331045934", "Réseaux", "TD"), 5);
+    assert.equal(count("202331045945", "Réseaux", "TD"), 6);
+    assert.equal(count("202331045967", "Communication professionnelle"), 7);
+    assert.equal(list("modules").find((item) => item.name === "Communication professionnelle").countsAbsences, false);
+    assert.deepEqual([count("202331045978", "Réseaux", "TD"), count("202331045978", "Réseaux", "CM")], [3, 3]);
+  });
+
+  test("L'EDT de départ des deux départements ne contient aucun conflit bloquant", async () => {
+    for (const [alias, promo] of [["n1", "Licence 2"], ["n1math", "Licence 3 Mathématiques"]]) {
+      const report = await call("GET", `/api/sessions/conflicts?promo=${encodeURIComponent(promo)}`, { as: alias });
+      assert.equal(report.status, 200);
+      assert.equal(report.body.blocking, 0, promo);
+    }
+  });
+
+  test("Un chef ne voit que son département ; le doyen voit les deux", async () => {
+    const math = await call("GET", "/api/sessions", { as: "n1math" });
+    assert.ok(math.body.length > 0);
+    assert.ok(math.body.every((item) => item.promo === "Licence 3 Mathématiques"));
+    const info = await call("GET", "/api/sessions", { as: "n1" });
+    assert.ok(!info.body.some((item) => item.promo === "Licence 3 Mathématiques"));
+    const dean = await call("GET", "/api/sessions", { as: "n2" });
+    assert.ok(dean.body.some((item) => item.promo === "Licence 3 Mathématiques") && dean.body.some((item) => item.promo === "Licence 3"));
+    assert.deepEqual((await call("GET", "/api/levels", { as: "n1math" })).body.map((item) => item.name), ["Licence 3 Mathématiques"]);
+    assert.ok((await call("GET", "/api/absences", { as: "n1math" })).body.every((item) => item.promo === "Licence 3 Mathématiques"));
+    const users = (await call("GET", "/api/auth/users", { as: "n1math" })).body;
+    assert.ok(!users.some((item) => item.role === "A1" && item.promo === "Licence 3"), "pas d'étudiants d'Informatique");
+    assert.ok(users.some((item) => item.matricule === ACCOUNTS.shared), "l'enseignant partagé figure dans les deux départements");
+    const stats = await call("GET", "/api/stats/overview", { as: "n2" });
+    assert.deepEqual(stats.body.departments.map((item) => item.name).sort(), ["Département Informatique", "Département Mathématiques"]);
+    assert.ok(stats.body.departments.every((item) => item.rawHours > 0), "chaque département a son EDT");
+  });
+
+  test("Un chef ne peut rien modifier dans l'autre département (contrôle serveur)", async () => {
+    const absence = list("absences").find((item) => item.promo === "Licence 3");
+    assert.equal((await call("POST", `/api/absences/${absence.id}/review`, { as: "n1math", body: { decision: "accept" } })).status, 403);
+    assert.equal((await call("GET", "/api/sessions/ses-1", { as: "n1math" })).status, 403);
+    assert.equal((await call("PUT", "/api/sessions/ses-2", { as: "n1math", body: { slot: "11:00", reason: "Test isolement" } })).status, 403);
+    assert.equal((await call("DELETE", "/api/sessions/ses-2", { as: "n1math", body: { reason: "Test isolement" } })).status, 403);
+    assert.equal((await call("POST", "/api/sessions/publish", { as: "n1math", body: { levelId: "lvl-l3" } })).status, 403);
+    assert.equal((await call("POST", "/api/sessions", { as: "n1math", body: { promo: "Licence 3", day: "jeudi", slot: "11:00", module: "Réseaux", type: "TD", group: "Groupe 3", room: "Salle B-06", teacher: "M. Hakim Ferhat" } })).status, 403);
+    assert.equal((await call("GET", "/api/absences/stats/202331045891", { as: "n1math" })).status, 403);
+    const teacherAbsence = list("teacherAbsences").find((item) => item.promo === "Licence 3");
+    assert.equal((await call("POST", `/api/teacher-absences/${teacherAbsence.id}/decision`, { as: "n1math", body: { decision: "lift" } })).status, 403);
+    assert.equal((await call("POST", "/api/sessions", { as: "n1", body: { promo: "Licence 3 Mathématiques", day: "jeudi", slot: "11:00", module: "Algèbre linéaire", type: "TD", group: "Groupe 1", room: "Salle B-06", teacher: "Dr. Karima Saidi" } })).status, 403);
+  });
+
+  test("RG-04 entre départements : l'enseignant partagé ne peut pas être placé deux fois sur le même créneau", async () => {
+    // Pr. Boudjema a le CM de Réseaux (Informatique) le lundi à 08:00.
+    const res = await call("POST", "/api/sessions", {
+      as: "n1math",
+      body: { promo: "Licence 3 Mathématiques", day: "lundi", slot: "08:00", module: "Algèbre linéaire", type: "TD", group: "Groupe 1", room: "Salle C-03", teacher: "Pr. Yacine Boudjema" },
+    });
+    assert.equal(res.status, 409);
+    assert.match(res.body.error, /Conflit enseignant \(RG-04\).*Réseaux/);
+  });
+
+  test("Les alertes du chef de département restent dans son département", async () => {
+    const title = "Seuil d'absences dépassé (Réseaux)";
+    const info = (await call("GET", "/api/notifications", { as: "n1" })).body;
+    const math = (await call("GET", "/api/notifications", { as: "n1math" })).body;
+    assert.ok(info.some((item) => item.title === title && item.targetMatricule === "202331045945"));
+    assert.ok(!math.some((item) => item.title === title), "le chef de Mathématiques ne reçoit pas les alertes d'Informatique");
+    assert.ok(!math.some((item) => item.title === "Absence enseignant déclarée" && /Algorithmique|Réseaux|Bases/.test(item.message)));
   });
 });

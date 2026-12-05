@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { find, insert, list, replaceCollection, update } from "./db.js";
 import { buildGrades } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
+import { ensureCdcKit } from "./seedKit.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Référentiel PUI — R2 (jeu de démonstration)                                */
@@ -552,6 +553,9 @@ function buildSeedMessages() {
 export function ensureSeedExtensions() {
   const added = [];
 
+  const kit = ensureCdcKit(bcrypt.hashSync(DEMO_PASSWORD, 10));
+  if (kit) added.push(kit);
+
   // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
   const threshold = find("meta", (item) => item.key === "absenceThreshold");
   if (threshold && Number(threshold.value) === 3 && !threshold.setBy) {
@@ -873,6 +877,24 @@ export const DEMO_ACCOUNTS = [
     label: "Étudiant (A1) — Groupe 2",
   },
   {
+    matricule: "202331045912",
+    password: DEMO_PASSWORD,
+    role: "A1",
+    label: "Étudiante endettée (A1) — dette chevauchant son EDT",
+  },
+  {
+    matricule: "202331047001",
+    password: DEMO_PASSWORD,
+    role: "A1",
+    label: "Étudiant (A1) — Licence 3 Mathématiques",
+  },
+  {
+    matricule: "ENS-2026-05",
+    password: DEMO_PASSWORD,
+    role: "A2",
+    label: "Enseignant permanent (A2) — Informatique et Mathématiques",
+  },
+  {
     matricule: "ENS-2026-01",
     password: DEMO_PASSWORD,
     role: "A2",
@@ -894,7 +916,13 @@ export const DEMO_ACCOUNTS = [
     matricule: "DEPT-2026-01",
     password: DEMO_PASSWORD,
     role: "N1",
-    label: "Chef de département (N1)",
+    label: "Chef de département (N1) — Informatique",
+  },
+  {
+    matricule: "DEPT-2026-02",
+    password: DEMO_PASSWORD,
+    role: "N1",
+    label: "Cheffe de département (N1) — Mathématiques",
   },
   {
     matricule: "FAC-2026-01",

@@ -1,3 +1,4 @@
+import { OUT_OF_DEPARTMENT, departmentOfPromo, scopeByPromo, ownsPromo } from "../scope.js";
 import express from "express";
 import { filter, find, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
@@ -89,6 +90,7 @@ export function detectMissedRollCalls(now = new Date()) {
       created.push(absence);
       createNotification({
         targetRoles: ["N1"],
+        targetDepartment: departmentOfPromo(absence.promo),
         targetTab: "pilotage",
         targetId: absence.id,
         title: "Absence enseignant présumée (appel non ouvert)",
@@ -127,7 +129,7 @@ function scoped(user) {
   if (user.role === "A2") {
     return all.filter((item) => item.teacherMatricule === user.matricule || item.teacherName === user.name);
   }
-  return all;
+  return scopeByPromo(user, all);
 }
 
 router.get("/teacher-absences", requireAuth, requireRole("A1", "A2", "N1", "N2", "N3"), (req, res) => {
@@ -157,6 +159,7 @@ router.post("/teacher-absences", requireAuth, requireRole("A2"), (req, res) => {
   const absence = insert("teacherAbsences", absenceRecord(session, date, { source: "declared", status: "confirmee", reason }));
   createNotification({
     targetRoles: ["N1"],
+    targetDepartment: departmentOfPromo(absence.promo),
     targetTab: "pilotage",
     targetId: absence.id,
     title: "Absence enseignant déclarée",
@@ -183,6 +186,7 @@ router.post("/teacher-absences/:id/regularize", requireAuth, requireRole("A2"), 
   });
   createNotification({
     targetRoles: ["N1"],
+    targetDepartment: departmentOfPromo(absence.promo),
     targetTab: "pilotage",
     targetId: absence.id,
     title: "Régularisation d'absence enseignant",
@@ -195,6 +199,7 @@ router.post("/teacher-absences/:id/regularize", requireAuth, requireRole("A2"), 
 router.post("/teacher-absences/:id/decision", requireAuth, requireRole("N1"), (req, res) => {
   const absence = find("teacherAbsences", (item) => item.id === req.params.id);
   if (!absence) return res.status(404).json({ error: "Absence introuvable." });
+  if (!ownsPromo(req.user, absence.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   const decision = req.body?.decision;
   if (!["confirm", "lift"].includes(decision)) return res.status(400).json({ error: "Décision invalide (confirm ou lift)." });
   const status = decision === "confirm" ? "confirmee" : "levee";

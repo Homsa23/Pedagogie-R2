@@ -1080,9 +1080,22 @@ export function ExportsPanel({ user }) {
 /* -------------------------------------------------------------------------- */
 
 export function ExamsSection({ user }) {
-  const { exams, rooms, academicLevels, refreshExams, createExam, removeExam, publishExams } = useAppData();
+  const { exams, rooms, academicLevels, sessions, refreshExams, createExam, removeExam, publishExams } = useAppData();
   const role = user?.role;
-  const [form, setForm] = useState({ module: MODULES[0].name, promo: "Licence 3", group: "Tous les groupes", date: "", slot: "08:00", room: "Amphi A", proctors: [] });
+  const [draft, setForm] = useState({ module: "", promo: "", group: "Tous les groupes", date: "", slot: "08:00", room: "Amphi A", proctors: [] });
+  // Le formulaire suit le niveau choisi (et donc le département du chef) :
+  // modules et groupes du niveau, surveillants = enseignants de ce département.
+  const level = academicLevels.find((item) => item.name === draft.promo) ?? academicLevels.find((item) => item.name === "Licence 3") ?? academicLevels[0];
+  const levelModules = level?.modules?.length ? level.modules : MODULES.map((module) => module.name);
+  const levelGroups = level?.groups?.length ? level.groups : GROUPS;
+  const departmentTeachers = [...new Set(sessions.map((item) => item.teacher).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const proctorChoices = departmentTeachers.length > 0 ? departmentTeachers : TEACHER_NAMES;
+  const form = {
+    ...draft,
+    promo: level?.name ?? "Licence 3",
+    module: levelModules.includes(draft.module) ? draft.module : levelModules[0],
+    group: draft.group === "Tous les groupes" || levelGroups.includes(draft.group) ? draft.group : "Tous les groupes",
+  };
   const [feedback, setFeedback] = useState(null);
 
   useEffect(() => {
@@ -1119,7 +1132,7 @@ export function ExamsSection({ user }) {
               <button
                 type="button"
                 disabled={drafts === 0}
-                onClick={() => run(publishExams("Licence 3"), (result) => `${result.data?.published ?? drafts} examen(s) publié(s) — étudiants et surveillants notifiés.`)}
+                onClick={() => run(publishExams(form.promo), (result) => `${result.data?.published ?? drafts} examen(s) publié(s) — étudiants et surveillants notifiés.`)}
                 className={primaryButtonClasses}
               >
                 <Send aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
@@ -1171,8 +1184,8 @@ export function ExamsSection({ user }) {
           <div>
             <label htmlFor="emd-module" className={labelClasses}>Module</label>
             <select id="emd-module" value={form.module} onChange={(event) => set("module", event.target.value)} className={inputClasses}>
-              {MODULES.map((module) => (
-                <option key={module.name} value={module.name}>{module.name}</option>
+              {levelModules.map((name) => (
+                <option key={name} value={name}>{name}</option>
               ))}
             </select>
           </div>
@@ -1187,7 +1200,7 @@ export function ExamsSection({ user }) {
           <div>
             <label htmlFor="emd-group" className={labelClasses}>Section / groupe</label>
             <select id="emd-group" value={form.group} onChange={(event) => set("group", event.target.value)} className={inputClasses}>
-              {["Tous les groupes", ...GROUPS].map((item) => (
+              {["Tous les groupes", ...levelGroups].map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
             </select>
@@ -1217,7 +1230,7 @@ export function ExamsSection({ user }) {
           <fieldset className="sm:col-span-3">
             <legend className={labelClasses}>Surveillants (au moins un)</legend>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {TEACHER_NAMES.map((name) => {
+              {proctorChoices.map((name) => {
                 const active = form.proctors.includes(name);
                 return (
                   <button

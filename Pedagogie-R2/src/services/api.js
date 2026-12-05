@@ -276,6 +276,7 @@ export const api = {
       request("/api/sessions/publish", { method: "POST", body: payload }),
   },
   levels: {
+    list: () => request("/api/levels"),
     create: (payload) =>
       request("/api/levels", { method: "POST", body: payload }),
     addGroup: (id, group) =>

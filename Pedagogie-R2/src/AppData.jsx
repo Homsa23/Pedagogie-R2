@@ -945,6 +945,20 @@ export function AppDataProvider({ children }) {
       } catch {
         /* hors ligne : on conserve les demandes locales */
       }
+      // EDT et niveaux : source de vérité = serveur, déjà filtrée par profil
+      // (un chef de département ne reçoit que les niveaux et séances de son département).
+      try {
+        const [remoteSessions, remoteLevels] = await Promise.all([api.sessions.list(), api.levels.list()]);
+        if (active && Array.isArray(remoteSessions)) setSessions(remoteSessions);
+        if (active && Array.isArray(remoteLevels) && remoteLevels.length > 0) {
+          setAcademicLevels(
+            remoteLevels.map(({ id, name, groups, modules, department }) => ({ id, name, groups: groups ?? [], modules: modules ?? [], department })),
+          );
+          setEdtLevelStatus(Object.fromEntries(remoteLevels.map((level) => [level.id, level.status ?? "brouillon"])));
+        }
+      } catch {
+        /* hors ligne : on conserve l'EDT local */
+      }
       // AE-04 : absences d'enseignants (séances annulées) — l'étudiant voit celles de son groupe.
       try {
         const cancelled = await api.teacherAbsences.list();
@@ -962,6 +976,9 @@ export function AppDataProvider({ children }) {
         setWishes(INITIAL_WISHES);
         setAbsenceRecords(INITIAL_ABSENCE_RECORDS);
         setMakeupRequests(INITIAL_MAKEUP_REQUESTS);
+        setSessions(INITIAL_SESSIONS);
+        setAcademicLevels(INITIAL_ACADEMIC_LEVELS);
+        setEdtLevelStatus(Object.fromEntries(INITIAL_ACADEMIC_LEVELS.map((lvl) => [lvl.id, "brouillon"])));
         setTeacherAbsences(INITIAL_TEACHER_ABSENCES);
         setExams(INITIAL_EXAMS);
         setLocalWeeklyReports([]);
@@ -2967,6 +2984,7 @@ export function AppDataProvider({ children }) {
         studentMatricule: record.studentMatricule,
         studentName: record.studentName,
         group: record.group,
+        promo: record.promo,
         module: record.module,
         count: (prev?.count ?? 0) + 1,
       });

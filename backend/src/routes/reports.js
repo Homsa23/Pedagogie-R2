@@ -1,3 +1,4 @@
+import { departmentOfPromo, userDepartments } from "../scope.js";
 import express from "express";
 import { filter, find, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
@@ -28,7 +29,7 @@ export function teachersInScope(user) {
   const teachers = filter("users", (item) => item.role === "A2");
   if (user?.role === "A2") return teachers.filter((item) => item.matricule === user.matricule);
   if (user?.role === "N1" && user.department) {
-    return teachers.filter((item) => !item.department || sameDepartment(item.department, user.department));
+    return teachers.filter((item) => !item.department || userDepartments(item).some((dep) => sameDepartment(dep, user.department)));
   }
   return teachers;
 }
@@ -41,9 +42,13 @@ function sessionsFor(teachers, { includeUnknown = false } = {}) {
 /** Rapport calculé en direct pour la semaine et le périmètre de l'utilisateur. */
 export function computeWeeklyReport(week, user) {
   const teachers = teachersInScope(user);
+  // N1 : seulement les séances de son département (un enseignant peut intervenir dans deux).
+  const sessions = sessionsFor(teachers).filter(
+    (item) => user?.role !== "N1" || sameDepartment(departmentOfPromo(item.promo), user.department),
+  );
   return weeklyTeacherReport({
     week,
-    sessions: sessionsFor(teachers),
+    sessions,
     teachers,
     teacherAbsences: list("teacherAbsences"),
     makeups: list("makeups"),
@@ -160,18 +165,18 @@ export function maybeSendScheduledReport(now = new Date()) {
 /*  Statistiques (N1 département, N2 / N3 faculté et comparaison)             */
 /* -------------------------------------------------------------------------- */
 
-function departmentStats(teachers, weeks) {
-  const names = new Set(teachers.map((item) => item.name));
-  const sessions = list("sessions").filter((item) => names.has(item.teacher));
-  const pairs = new Set(sessions.map((item) => `${item.module}::${item.group}`));
-  const absences = list("absences").filter((item) => pairs.has(`${item.module}::${item.group}`));
-  const teacherAbsences = list("teacherAbsences").filter((item) => names.has(item.teacherName));
+/** Indicateurs d'un département (null = tous) : séances, absences et salles de SES spécialités. */
+function departmentStats(department, weeks) {
+  const inScope = (promo) => !department || sameDepartment(departmentOfPromo(promo), department);
+  const sessions = list("sessions").filter((item) => inScope(item.promo));
+  const absences = list("absences").filter((item) => inScope(item.promo));
+  const teacherAbsences = list("teacherAbsences").filter((item) => inScope(item.promo));
   const weights = weightsFrom(list("meta"));
   return {
     absence: absenceStats({
       absences,
       modules: list("modules"),
-      students: filter("users", (item) => item.role === "A1"),
+      students: filter("users", (item) => item.role === "A1" && inScope(item.promo)),
       sessions,
       threshold: Number(metaValue("absenceThreshold", 5)),
       teacherAbsences,
@@ -185,8 +190,7 @@ function departmentStats(teachers, weeks) {
 
 export function computeStatsOverview(user, { weeks = null } = {}) {
   const periodWeeks = Number(weeks) > 0 ? Number(weeks) : elapsedWeeks(metaValue("semesterStart", "2026-09-20"));
-  const teachers = teachersInScope(user);
-  const stats = departmentStats(teachers, periodWeeks);
+  const stats = departmentStats(user.role === "N1" ? user.department : null, periodWeeks);
   const scope =
     user.role === "N1"
       ? { level: "department", label: user.department ?? "Département" }
@@ -195,10 +199,12 @@ export function computeStatsOverview(user, { weeks = null } = {}) {
   if (user.role !== "N1") {
     const allTeachers = filter("users", (item) => item.role === "A2");
     result.departments = list("departments").map((department) => {
-      const members = allTeachers.filter((item) => sameDepartment(item.department, department.name));
-      const dept = departmentStats(members, periodWeeks);
+      const members = allTeachers.filter((item) => userDepartments(item).some((dep) => sameDepartment(dep, department.name)));
+      const dept = departmentStats(department.name, periodWeeks);
       const usedRooms = new Set(
-        list("sessions").filter((item) => members.some((member) => member.name === item.teacher)).map((item) => `${item.room}::${item.day}::${item.slot}`),
+        list("sessions")
+          .filter((item) => sameDepartment(departmentOfPromo(item.promo), department.name))
+          .map((item) => `${item.room}::${item.day}::${item.slot}`),
       ).size;
       const available = dept.rooms.global.availableSlots;
       return {

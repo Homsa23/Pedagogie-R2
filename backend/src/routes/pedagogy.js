@@ -1,3 +1,4 @@
+import { OUT_OF_DEPARTMENT, departmentOfPromo, departmentOfStudent, ownsPromo, ownsStudent, scopeByPromo } from "../scope.js";
 import express from "express";
 import {
   find,
@@ -46,6 +47,9 @@ router.post(
   requireRole("A2", "N1"),
   (req, res) => {
     const { category, message, promo, group } = req.body ?? {};
+    if (req.user.role === "N1" && promo && promo !== "Toutes les promos" && !ownsPromo(req.user, promo)) {
+      return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+    }
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: "Message requis." });
     }
@@ -91,7 +95,7 @@ router.get("/makeups", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   if (req.user.role === "A2") {
     items = items.filter((item) => item.teacher === req.user.name);
   }
-  res.json(items);
+  res.json(scopeByPromo(req.user, items));
 });
 
 /**
@@ -171,6 +175,7 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
   });
   createNotification({
     targetRoles: ["N1"],
+    targetDepartment: departmentOfPromo(request.promo),
     targetTab: "demandes",
     targetId: request.id,
     title: "Nouvelle demande de rattrapage",
@@ -194,6 +199,7 @@ router.post(
     if (!request) {
       return res.status(404).json({ error: "Demande introuvable." });
     }
+    if (!ownsPromo(req.user, request.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
     if (request.status !== "pending") {
       return res.status(409).json({ error: "Cette demande de rattrapage a déjà été traitée." });
     }
@@ -314,6 +320,7 @@ router.get("/exclusions", requireAuth, requireRole(...ALL_ROLES), (req, res) => 
       (item) => item.studentMatricule === req.user.matricule,
     );
   }
+  if (req.user.role === "N1") items = items.filter((item) => ownsStudent(req.user, item.studentMatricule));
   res.json(items);
 });
 
@@ -335,6 +342,7 @@ router.post(
     if (!student) {
       return res.status(404).json({ error: "Étudiant introuvable." });
     }
+    if (!ownsStudent(req.user, student.matricule)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
     const duplicate = find(
       "exclusions",
       (item) =>
@@ -413,6 +421,7 @@ router.post(
     });
     createNotification({
       targetRoles: ["A1", "N1"],
+      targetDepartment: departmentOfStudent(exclusion.studentMatricule),
       targetMatricule: exclusion.studentMatricule,
       targetTab: "absences",
       targetId: exclusion.id,

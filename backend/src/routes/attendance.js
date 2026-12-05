@@ -1,3 +1,4 @@
+import { OUT_OF_DEPARTMENT, departmentOfPromo, ownsPromo, ownsStudent, scopeByPromo } from "../scope.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,7 +29,9 @@ function getSession(id) {
 }
 
 function teacherOwnsSession(user, session) {
-  return user.role === "N1" || session.teacher === user.name;
+  // N1 : seulement les séances de son département.
+  if (user.role === "N1") return ownsPromo(user, session.promo);
+  return session.teacher === user.name;
 }
 
 /** Date (AAAA-MM-JJ) de l'appel en cours : les séances de l'EDT reviennent chaque semaine. */
@@ -115,6 +118,7 @@ function evaluateThreshold(student, module) {
     insert("absenceNotices", { matricule: student.matricule, module, kind: "alerte", count, createdAt: new Date().toISOString() });
     createNotification({
       targetRoles: ["A1", "N1"],
+      targetDepartment: departmentOfPromo(student.promo),
       targetMatricule: student.matricule,
       targetTab: "absences",
       targetId: student.matricule,
@@ -426,6 +430,7 @@ router.post(
           group: session.group,
           promo: session.promo,
           module: session.module,
+          type: session.type,
           sessionId: session.id,
           date: frDate(dayDate),
           isoDate: day,
@@ -498,6 +503,7 @@ router.get("/absences", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
       (item) => item.studentMatricule === req.user.matricule,
     );
   }
+  items = scopeByPromo(req.user, items);
   if (req.query.module) {
     items = items.filter((item) => item.module === req.query.module);
   }
@@ -514,6 +520,7 @@ router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES),
   ) {
     return res.status(403).json({ error: "Accès refusé." });
   }
+  if (!ownsStudent(req.user, req.params.matricule)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   // Seuls les modules de la promo de l'étudiant (le catalogue couvre L1 → M2).
   const student = find("users", (item) => item.matricule === req.params.matricule);
   const modules = list("modules").filter(
@@ -597,6 +604,7 @@ router.post(
     });
     createNotification({
       targetRoles: ["N1"],
+      targetDepartment: departmentOfPromo(absence.promo),
       targetTab: "demandes",
       targetId: absence.id,
       title: "Nouveau justificatif déposé",
@@ -619,6 +627,7 @@ router.post(
   (req, res) => {
     const absence = find("absences", (item) => item.id === req.params.id);
     if (!absence) return res.status(404).json({ error: "Absence introuvable." });
+    if (!ownsPromo(req.user, absence.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
     const decision = req.body?.decision;
     if (!["accept", "reject"].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide." });
@@ -679,8 +688,8 @@ router.get(
     const absence = find("absences", (item) => item.id === req.params.id);
     if (!absence) return res.status(404).json({ error: "Absence introuvable." });
     if (
-      req.user.role === "A1" &&
-      absence.studentMatricule !== req.user.matricule
+      (req.user.role === "A1" && absence.studentMatricule !== req.user.matricule) ||
+      !ownsPromo(req.user, absence.promo)
     ) {
       return res.status(403).json({ error: "Accès refusé." });
     }

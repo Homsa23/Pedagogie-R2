@@ -74,12 +74,22 @@ Mot de passe unique : **`demo1234`**
 | --- | --- | --- |
 | A1 | `202331045891` | Étudiant — Licence 3 · Groupe 1 |
 | A1 | `202331045892` | Étudiant — Licence 3 · Groupe 2 |
+| A1 | `202331045912` | Cherif Salima — étudiante endettée (dette de Licence 2 qui chevauche son EDT, RG-21) |
+| A1 | `202331047001` | Brahimi Rayan — Licence 3 Mathématiques (2e département) |
 | A2 | `ENS-2026-01` | Dr. Amine Benali — Enseignant (aucun vœu soumis : rattrapages bloqués jusqu'à l'étape 1) |
 | A2 | `ENS-2026-09` | Dr. Nadia Khelifi — vœux en attente |
 | A2 | `ENS-2026-10` | Pr. Rachid Meziane — vœux en attente |
-| N1 | `DEPT-2026-01` | Pr. Karim Mansouri — Chef de département |
+| A2 | `ENS-2026-05` | Pr. Yacine Boudjema — enseignant permanent des départements Informatique et Mathématiques |
+| N1 | `DEPT-2026-01` | Pr. Karim Mansouri — Chef du département Informatique |
+| N1 | `DEPT-2026-02` | Pr. Leila Hamdi — Cheffe du département Mathématiques (ne voit que son département) |
 | N2 | `FAC-2026-01` | Pr. Samira Boudiaf — Doyen |
 | N3 | `REC-2026-01` | Pr. Abdelkader Belkacem — Recteur (supervision, lecture seule) |
+
+Jeu de démonstration du CDC (§7), ajouté automatiquement au démarrage, y compris sur une base existante :
+
+- **2 départements** isolés côté serveur : un chef ne voit et ne modifie que les niveaux, séances, absences, rattrapages et alertes de son département (`403` sinon) ; le doyen voit les deux.
+- **3 étudiants endettés** : `202331045912` (chevauchement), `202331046003`, `202331046009`.
+- **Historique d'appels sur 6 semaines** (Réseaux, matière comptée) : Khelifi Mehdi 4 absences, Mansouri Nadia 5 (préavis), Zerrouki Lila 6 (alerte chef) ; Boudjema Yacine 7 absences en *Communication professionnelle*, matière non comptée ; Ouali Sarah 6 dont 3 en CM.
 
 > Astuce démonstration M3 : connectez-vous avec `202331045892` (Groupe 2),
 > onglet **Ressources**, puis cliquez sur **« Tester l'accès direct »**. L'API

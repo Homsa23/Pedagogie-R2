@@ -289,9 +289,21 @@ function DeanExclusionsTab() {
 }
 
 function DeanSupervisionTab() {
-  const { rooms, academicLevels, sessions, edtStatus, flaggedStudents } =
+  const { rooms, academicLevels, sessions, edtStatus, edtLevelStatus, flaggedStudents } =
     useAppData();
   const availableCount = rooms.filter((r) => r.status === "available").length;
+  // Un bloc par département de la faculté (niveaux → département), chiffres de SES séances.
+  const departmentOf = (promo) =>
+    academicLevels.find((lvl) => lvl.name === promo)?.department ?? "Département Informatique";
+  const departmentRows = [...new Set(["Département Informatique", ...academicLevels.map((lvl) => lvl.department ?? "Département Informatique")])].map((name) => {
+    const levels = academicLevels.filter((lvl) => (lvl.department ?? "Département Informatique") === name);
+    return {
+      name,
+      sessions: sessions.filter((item) => departmentOf(item.promo) === name).length,
+      alerts: flaggedStudents.filter((entry) => departmentOf(entry.promo) === name).length,
+      published: levels.some((lvl) => edtLevelStatus[lvl.id] === "publie"),
+    };
+  });
   const maintenanceCount = rooms.length - availableCount;
 
   return (
@@ -315,9 +327,9 @@ function DeanSupervisionTab() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
             Départements
           </p>
-          <p className="mt-2 text-2xl font-semibold text-night">2</p>
+          <p className="mt-2 text-2xl font-semibold text-night">{departmentRows.length}</p>
           <p className="mt-1 text-xs text-slate-600">
-            Informatique · Mathématiques
+            {departmentRows.map((dept) => dept.name.replace(/^Département (d')?/, "")).join(" · ")}
           </p>
         </section>
 
@@ -364,40 +376,23 @@ function DeanSupervisionTab() {
         <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <h2 className="text-base font-semibold text-night">Départements</h2>
           <div className="mt-3 space-y-2.5">
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div>
-                <p className="text-sm font-semibold text-night">
-                  Département Informatique
-                </p>
-                <p className="text-xs text-slate-500">
-                  {sessions.length} séances · {flaggedStudents.length} alerte(s)
-                  seuil
-                </p>
+            {departmentRows.map((dept) => (
+              <div key={dept.name} className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <p className="text-sm font-semibold text-night">{dept.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {dept.sessions} séances · {dept.alerts} alerte(s) seuil
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                    dept.published ? "bg-[#DCFCE7] text-[#166534]" : "bg-[#FEF3C7] text-[#92400E]"
+                  }`}
+                >
+                  {dept.published ? "Publié" : "Brouillon"}
+                </span>
               </div>
-              <span
-                className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-                  edtStatus === "publie"
-                    ? "bg-[#DCFCE7] text-[#166534]"
-                    : "bg-[#FEF3C7] text-[#92400E]"
-                }`}
-              >
-                {edtStatus === "publie" ? "Publié" : "Brouillon"}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div>
-                <p className="text-sm font-semibold text-night">
-                  Département Mathématiques
-                </p>
-                <p className="text-xs text-slate-500">
-                  12 séances · 0 alerte seuil
-                </p>
-              </div>
-              <span className="rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[10px] font-semibold text-[#166534]">
-                Publié
-              </span>
-            </div>
+            ))}
           </div>
         </section>
 

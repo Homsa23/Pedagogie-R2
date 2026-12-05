@@ -245,6 +245,9 @@ export const PATTERNS = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
   ["Emploi du temps de la semaine du {} au {}", "Timetable for the week of {0} to {1}", "استعمال زمن أسبوع {0} إلى {1}"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+
 ];
 
 export const PHRASES = [
@@ -1371,4 +1374,16 @@ export const PHRASES = [
 
   /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
 
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["Licence 3 Mathématiques", "Licence 3 Mathematics", "ليسانس 3 رياضيات"],
+  ["Analyse numérique", "Numerical analysis", "التحليل العددي"],
+  ["Algèbre linéaire", "Linear algebra", "الجبر الخطي"],
+  ["Probabilités et statistiques", "Probability and statistics", "الاحتمالات والإحصاء"],
+  ["Étudiante endettée (A1)", "Student with debts (A1)", "طالبة مدينة (A1)"],
+  ["Étudiant Maths (A1)", "Maths student (A1)", "طالب رياضيات (A1)"],
+  ["Enseignant 2 dép. (A2)", "Teacher, 2 depts (A2)", "أستاذ في قسمين (A2)"],
+  ["Chef Dép. Maths (N1)", "Maths Dept. Head (N1)", "رئيس قسم الرياضيات (N1)"],
+  ["Chef de Département • Mathématiques", "Head of Department • Mathematics", "رئيس القسم • الرياضيات"],
+  ["Licence 2", "Licence 2", "ليسانس 2"],
 ];

@@ -90,7 +90,7 @@ function DepartmentInfoStrip({
             </span>
             <div className="min-w-0">
               <p className="truncate text-[13px] font-semibold text-night sm:text-sm">
-                Chef de Département • Informatique
+                Chef de Département • {(user?.department ?? "Département Informatique").replace(/^Département (d')?/, "")}
               </p>
               <p className="truncate text-[11px] text-slate-500">
                 {user?.name ?? "Pr. Karim Mansouri"} · N1
@@ -2261,7 +2261,7 @@ export default function DepartmentDashboard({ user, onLogout }) {
         user={user}
         subtitle="Département (N1)"
         roleLabel="Chef Dép. • N1"
-        mobileMeta="Informatique"
+        mobileMeta={(user?.department ?? "Département Informatique").replace(/^Département (d')?/, "")}
         onGoHome={goDefault}
         onLogout={onLogout}
       />

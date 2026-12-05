@@ -1,3 +1,4 @@
+import { OUT_OF_DEPARTMENT, ownsPromo, scopeByPromo } from "../scope.js";
 import express from "express";
 import {
   find,
@@ -52,6 +53,7 @@ function visibleSessions(user, query) {
         (item.group === user.group || item.group === "Tous les groupes"),
     );
   }
+  items = scopeByPromo(user, items);
   if (query.promo) items = items.filter((item) => item.promo === query.promo);
   if (query.group) items = items.filter((item) => item.group === query.group);
   if (query.teacher) {
@@ -112,11 +114,19 @@ router.get("/sessions", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
 });
 
 router.get("/sessions/conflicts", requireAuth, requireRole("N1", "N2", "N3"), (req, res) => {
-  const conflicts = conflictReport(req.query.promo ? String(req.query.promo) : null);
+  if (req.query.promo && !ownsPromo(req.user, String(req.query.promo))) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+  const conflicts = scopeByPromo(
+    req.user,
+    conflictReport(req.query.promo ? String(req.query.promo) : null).map((item) => ({ ...item, promo: find("sessions", (one) => one.id === item.sessionId)?.promo })),
+  );
   res.json({ promo: req.query.promo ?? null, blocking: conflicts.length, conflicts });
 });
 
-router.get("/sessions/:id", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+router.get("/sessions/:id", requireAuth, requireRole(...ALL_ROLES), (req, res, next) => {
+  const target = find("sessions", (item) => item.id === req.params.id);
+  if (target && !ownsPromo(req.user, target.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+  next();
+}, (req, res) => {
   const session = find("sessions", (item) => item.id === req.params.id);
   if (!session) return res.status(404).json({ error: "Séance introuvable." });
   if (
@@ -131,6 +141,7 @@ router.get("/sessions/:id", requireAuth, requireRole(...ALL_ROLES), (req, res) =
 
 router.post("/sessions", requireAuth, requireRole("N1"), (req, res) => {
   const candidate = req.body ?? {};
+  if (!ownsPromo(req.user, candidate.promo ?? "Licence 3")) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   if (
     !candidate.day ||
     !candidate.slot ||
@@ -172,6 +183,9 @@ router.post("/sessions", requireAuth, requireRole("N1"), (req, res) => {
 router.put("/sessions/:id", requireAuth, requireRole("N1"), (req, res) => {
   const existing = find("sessions", (item) => item.id === req.params.id);
   if (!existing) return res.status(404).json({ error: "Séance introuvable." });
+  if (!ownsPromo(req.user, existing.promo) || (req.body?.promo && !ownsPromo(req.user, req.body.promo))) {
+    return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+  }
   const published = isLevelPublished(existing.promo);
   const reason = changeReason(req);
   if (published && !reason) return res.status(409).json({ error: LOCK_ERROR });
@@ -197,6 +211,7 @@ router.put("/sessions/:id", requireAuth, requireRole("N1"), (req, res) => {
 router.delete("/sessions/:id", requireAuth, requireRole("N1"), (req, res) => {
   const existing = find("sessions", (item) => item.id === req.params.id);
   if (!existing) return res.status(404).json({ error: "Séance introuvable." });
+  if (!ownsPromo(req.user, existing.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   const published = isLevelPublished(existing.promo);
   const reason = changeReason(req);
   if (published && !reason) return res.status(409).json({ error: LOCK_ERROR });
@@ -217,6 +232,7 @@ router.post(
   requireRole("N1"),
   (req, res) => {
     const { promo, sessions = [] } = req.body ?? {};
+    if (promo && !ownsPromo(req.user, promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
     const others = list("sessions").filter(
       (item) => item.promo !== (promo ?? item.promo),
     );
@@ -239,6 +255,7 @@ router.post("/sessions/bulk", requireAuth, requireRole("N1"), (req, res) => {
   const { levelId, levelName, sessions = [] } = req.body ?? {};
   const level = find("levels", (item) => item.id === levelId);
   if (!level) return res.status(404).json({ error: "Niveau introuvable." });
+  if (!ownsPromo(req.user, level.name)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   if (level.status === "publie") {
     return res.status(409).json({
       error:
@@ -301,6 +318,7 @@ router.post("/sessions/publish", requireAuth, requireRole("N1"), (req, res) => {
   const { levelId, levelName } = req.body ?? {};
   const level = find("levels", (item) => item.id === levelId);
   if (!level) return res.status(404).json({ error: "Niveau introuvable." });
+  if (!ownsPromo(req.user, level.name)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   if (level.status === "publie") {
     return res
       .status(409)
@@ -359,8 +377,8 @@ router.get("/sessions/meta/status", requireAuth, requireRole(...ALL_ROLES), (_re
   });
 });
 
-router.get("/levels", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
-  res.json(list("levels"));
+router.get("/levels", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+  res.json(scopeByPromo(req.user, list("levels"), (item) => item.name));
 });
 
 router.post("/levels", requireAuth, requireRole("N1"), (req, res) => {
@@ -375,6 +393,7 @@ router.post("/levels", requireAuth, requireRole("N1"), (req, res) => {
   if (exists) return res.status(409).json({ error: "Ce niveau existe déjà." });
   const level = insert("levels", {
     name: String(name).trim(),
+    department: req.user.department,
     groups: [String(group || "Groupe 1").trim()],
     modules: ["Tronc commun"],
     status: "brouillon",
@@ -395,6 +414,7 @@ router.post(
   (req, res) => {
     const level = find("levels", (item) => item.id === req.params.id);
     if (!level) return res.status(404).json({ error: "Niveau introuvable." });
+    if (!ownsPromo(req.user, level.name)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
     const group = String(req.body?.group ?? "").trim();
     if (!group) return res.status(400).json({ error: "Nom du groupe requis." });
     if (!level.groups.includes(group)) {
@@ -508,7 +528,7 @@ function visibleExams(user) {
   if (user.role === "A2") {
     return all.filter((item) => item.status === "publie" || (item.proctors ?? []).includes(user.name));
   }
-  return all;
+  return scopeByPromo(user, all);
 }
 
 export function sortExams(items) {
@@ -543,6 +563,7 @@ router.get("/exams", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
 
 router.post("/exams", requireAuth, requireRole("N1"), (req, res) => {
   const candidate = normalizeExam(req.body ?? {});
+  if (!ownsPromo(req.user, candidate.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   const error = validateExam(candidate, list("examSessions"));
   if (error) return res.status(error.startsWith("Conflit") || error.startsWith("Refus") ? 409 : 400).json({ error });
   const exam = insert("examSessions", {
@@ -558,6 +579,7 @@ router.post("/exams", requireAuth, requireRole("N1"), (req, res) => {
 router.put("/exams/:id", requireAuth, requireRole("N1"), (req, res) => {
   const existing = find("examSessions", (item) => item.id === req.params.id);
   if (!existing || existing.status === "annule") return res.status(404).json({ error: "Examen introuvable." });
+  if (!ownsPromo(req.user, existing.promo) || (req.body?.promo && !ownsPromo(req.user, req.body.promo))) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   const reason = changeReason(req);
   if (existing.status === "publie" && !reason) {
     return res.status(409).json({ error: "Planning EMD publié : motif obligatoire (au moins 4 caractères) pour toute modification." });
@@ -576,6 +598,7 @@ router.put("/exams/:id", requireAuth, requireRole("N1"), (req, res) => {
 router.delete("/exams/:id", requireAuth, requireRole("N1"), (req, res) => {
   const existing = find("examSessions", (item) => item.id === req.params.id);
   if (!existing || existing.status === "annule") return res.status(404).json({ error: "Examen introuvable." });
+  if (!ownsPromo(req.user, existing.promo) || (req.body?.promo && !ownsPromo(req.user, req.body.promo))) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
   const reason = changeReason(req);
   if (existing.status === "publie") {
     if (!reason) return res.status(409).json({ error: "Planning EMD publié : motif obligatoire (au moins 4 caractères) pour annuler un examen." });
@@ -590,7 +613,8 @@ router.delete("/exams/:id", requireAuth, requireRole("N1"), (req, res) => {
 
 router.post("/exams/publish", requireAuth, requireRole("N1"), (req, res) => {
   const promo = req.body?.promo ? String(req.body.promo) : null;
-  const drafts = filter("examSessions", (item) => item.status === "brouillon" && (!promo || item.promo === promo));
+  if (promo && !ownsPromo(req.user, promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+  const drafts = filter("examSessions", (item) => item.status === "brouillon" && (!promo || item.promo === promo) && ownsPromo(req.user, item.promo));
   if (drafts.length === 0) return res.status(409).json({ error: "Aucun examen en brouillon à publier." });
   const publishedAt = frTimestamp();
   drafts.forEach((item) => update("examSessions", item.id, { status: "publie", publishedAt }));

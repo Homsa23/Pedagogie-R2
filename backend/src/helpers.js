@@ -88,6 +88,7 @@ export function frDateToIso(value) {
  *  - recipientMatricule : une personne précise, quel que soit le rôle ;
  *  - targetPromo / targetGroup : restreint les A1 à une promo / un groupe ;
  *  - targetTeacher : restreint les A2 à un enseignant (matricule) ;
+ *  - targetDepartment : restreint les N1 au chef de ce département ;
  *  - targetTab / targetId : lien profond ouvert au clic dans l'interface.
  */
 export function createNotification({
@@ -97,6 +98,7 @@ export function createNotification({
   targetPromo = null,
   targetGroup = null,
   targetTeacher = null,
+  targetDepartment = null,
   targetTab = null,
   targetId = null,
   title,
@@ -110,6 +112,7 @@ export function createNotification({
     targetPromo,
     targetGroup: targetGroup === "Tous les groupes" ? null : targetGroup,
     targetTeacher,
+    targetDepartment,
     targetTab,
     targetId: targetId === null || targetId === undefined ? null : String(targetId),
     title,
@@ -133,6 +136,8 @@ export function notificationVisibleTo(item, user) {
   if (user.role === "A1" && item.targetPromo && item.targetPromo !== user.promo) return false;
   if (user.role === "A1" && item.targetGroup && item.targetGroup !== user.group) return false;
   if (user.role === "A2" && item.targetTeacher && item.targetTeacher !== user.matricule) return false;
+  // Un chef de département ne reçoit que les alertes de son département.
+  if (user.role === "N1" && item.targetDepartment && !sameDepartment(item.targetDepartment, user.department)) return false;
   return true;
 }
 

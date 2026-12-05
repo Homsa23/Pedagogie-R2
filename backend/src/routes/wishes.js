@@ -1,3 +1,4 @@
+import { departmentOfPromo, userDepartments } from "../scope.js";
 import express from "express";
 import { filter, find, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
@@ -101,8 +102,13 @@ router.get(
   (req, res) => {
     // A2 consulte le catalogue (pour composer ses vœux) sans voir les vœux des collègues.
     const wishes = req.user.role === "A2" ? [] : scopedWishes(req.user);
+    // Catalogue du département : N1 le sien, A2 ceux où il intervient.
+    const departments = req.user.role === "N1" ? [req.user.department] : req.user.role === "A2" ? userDepartments(req.user) : null;
+    const modules = departments
+      ? list("modules").filter((mod) => !mod.promo || departments.some((dep) => sameDepartment(dep, departmentOfPromo(mod.promo))))
+      : list("modules");
     const years = buildModulesByYear(
-      list("modules"),
+      modules,
       wishes,
       list("moduleAssignments"),
       { year: req.query.year },
@@ -140,6 +146,7 @@ router.post("/wishes", requireAuth, requireRole("A2"), (req, res) => {
   const modulesText = wish.choices.map((item) => `${item.rank}. ${item.moduleName} (${item.type})`).join(" · ");
   createNotification({
     targetRoles: ["N1"],
+    targetDepartment: req.user.department,
     targetTab: "demandes",
     targetId: wish.id,
     title: "Nouvelle proposition de modules (vœux)",
