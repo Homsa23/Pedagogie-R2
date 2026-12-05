@@ -13,6 +13,11 @@ import {
   weekLabel,
   weekStart,
   weeklyTeacherReport,
+  isSectionWide,
+  sessionConflict,
+  teachingWeekDays,
+  teachingWeekRange,
+  teachingWeekStart,
 } from "./analytics";
 import {
   WISH_MESSAGES,
@@ -25,13 +30,17 @@ import {
 } from "./wishLogic";
 import { buildGrades } from "./progresGradeData";
 
+// RG-01 : semaine de cours affichée (dimanche → jeudi ; la suivante le vendredi et le samedi).
+export const TEACHING_WEEK_START = teachingWeekStart();
+export const TEACHING_WEEK_RANGE = teachingWeekRange();
+const TEACHING_DAYS = teachingWeekDays();
 export const DAYS = [
-  { id: "dimanche", short: "Dim", label: "Dimanche", numeric: "06" },
-  { id: "lundi", short: "Lun", label: "Lundi", numeric: "07" },
-  { id: "mardi", short: "Mar", label: "Mardi", numeric: "08" },
-  { id: "mercredi", short: "Mer", label: "Mercredi", numeric: "09" },
-  { id: "jeudi", short: "Jeu", label: "Jeudi", numeric: "10" },
-];
+  { id: "dimanche", short: "Dim", label: "Dimanche" },
+  { id: "lundi", short: "Lun", label: "Lundi" },
+  { id: "mardi", short: "Mar", label: "Mardi" },
+  { id: "mercredi", short: "Mer", label: "Mercredi" },
+  { id: "jeudi", short: "Jeu", label: "Jeudi" },
+].map((day) => ({ ...TEACHING_DAYS.find((item) => item.id === day.id), ...day }));
 
 export const JS_DAY_IDS = [
   "dimanche",
@@ -213,6 +222,12 @@ export const GROUP_ROSTERS = {
     { id: "s16", name: "Saadi Ines", matricule: "202331046004" },
   ],
 };
+
+/** Effectif d'une séance (RG-07) : le groupe, ou toute la section pour un CM. */
+function localHeadcount(session) {
+  const students = ALL_STUDENTS.filter((item) => !session.promo || item.promo === session.promo);
+  return (isSectionWide(session) ? students : students.filter((item) => item.group === session.group)).length || null;
+}
 
 const ALL_STUDENTS = Object.entries(GROUP_ROSTERS).flatMap(
   ([group, students]) =>
@@ -815,8 +830,12 @@ export function nowTimestamp() {
   }).format(new Date());
 }
 
-/** Validité d'un QR de présence : alignée sur QR_TTL_SECONDS du backend (60 s). */
-export const QR_TTL_MS = 60_000;
+/** RG-10 : QR renouvelé toutes les 20 s (aligné sur QR_TTL_SECONDS du backend). */
+export const QR_TTL_MS = 20_000;
+/** RG-09 : scan accepté jusqu'à 15 min après l'ouverture de l'appel. */
+export const SCAN_WINDOW_MS = 15 * 60_000;
+/** RG-12 : seuil d'absences par défaut. */
+export const DEFAULT_ABSENCE_THRESHOLD = 5;
 
 export function createQrToken() {
   return Math.random().toString(36).slice(2, 10).toUpperCase();
@@ -852,7 +871,7 @@ export function AppDataProvider({ children }) {
   );
   const [w1Timeline, setW1Timeline] = useState(INITIAL_W1_TIMELINE);
   const [absenceRecords, setAbsenceRecords] = useState(INITIAL_ABSENCE_RECORDS);
-  const [absenceThreshold, setAbsenceThreshold] = useState(3);
+  const [absenceThreshold, setAbsenceThreshold] = useState(DEFAULT_ABSENCE_THRESHOLD);
   const [exclusions, setExclusions] = useState(INITIAL_EXCLUSIONS);
   const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
   const [resources, setResources] = useState(INITIAL_RESOURCES);
@@ -925,6 +944,13 @@ export function AppDataProvider({ children }) {
         }
       } catch {
         /* hors ligne : on conserve les demandes locales */
+      }
+      // AE-04 : absences d'enseignants (séances annulées) — l'étudiant voit celles de son groupe.
+      try {
+        const cancelled = await api.teacherAbsences.list();
+        if (active && Array.isArray(cancelled)) setTeacherAbsences(cancelled);
+      } catch {
+        /* hors ligne : on conserve les absences locales */
       }
     }
 
@@ -1115,114 +1141,28 @@ export function AppDataProvider({ children }) {
     return { ok: true };
   }
 
+  // Contrôles bloquants RG-04 à RG-07 + R13 : mêmes règles que le serveur (analytics.js).
   function validateSessionDraft(candidate, existingList = sessions) {
-    const roomInfo = rooms.find((room) => room.code === candidate.room);
-    if (!roomInfo) {
-      return { ok: false, error: "Salle introuvable dans le référentiel R13." };
-    }
-    if (roomInfo.status === "maintenance") {
-      return {
-        ok: false,
-        error: `Refus R13 : ${roomInfo.code} est marquée « Maintenance » (${roomInfo.note ?? "indisponible"}).`,
-      };
-    }
-
-    // Rattrapage daté : seules comptent les séances qui ont lieu ce jour-là.
-    const sameSlot = existingList.filter(
-      (item) =>
-        item.day === candidate.day &&
-        item.slot === candidate.slot &&
-        (!candidate.date || !item.date || item.date === candidate.date),
-    );
-
-    const teacherConflict = sameSlot.find(
-      (item) => item.teacher === candidate.teacher,
-    );
-    if (teacherConflict) {
-      return {
-        ok: false,
-        error: `Conflit enseignant (E-02) : ${candidate.teacher} enseigne déjà (${teacherConflict.module} · ${teacherConflict.group}) le ${dayLabel(candidate.day)} à ${slotRangeLabel(candidate.slot)}.`,
-      };
-    }
-
-    const roomConflict = sameSlot.find((item) => item.room === candidate.room);
-    if (roomConflict) {
-      return {
-        ok: false,
-        error: `Conflit salle (E-02) : ${candidate.room} est déjà occupée par ${roomConflict.module} (${roomConflict.group}) sur ce créneau.`,
-      };
-    }
-
-    const groupConflict = sameSlot.find(
-      (item) => item.group === candidate.group,
-    );
-    if (groupConflict) {
-      return {
-        ok: false,
-        error: `Conflit groupe (E-02) : ${candidate.group} a déjà ${groupConflict.module} (${groupConflict.room}) sur ce créneau.`,
-      };
-    }
-
-    return { ok: true };
+    return sessionConflict({ promo: "Licence 3", ...candidate }, existingList, rooms, { headcountOf: localHeadcount });
   }
 
   function validateLevelSessions(levelName, drafts) {
     const otherSessions = sessions.filter((item) => item.promo !== levelName);
     const allCandidates = [...otherSessions, ...drafts];
-
     for (const candidate of drafts) {
-      const roomInfo = rooms.find((room) => room.code === candidate.room);
-      if (!roomInfo) {
-        return {
-          ok: false,
-          error: `Salle introuvable dans le référentiel R13 (${candidate.module}).`,
-        };
-      }
-      if (roomInfo.status === "maintenance") {
-        return {
-          ok: false,
-          error: `Refus R13 : ${roomInfo.code} est marquée « Maintenance » (${roomInfo.note ?? "indisponible"}).`,
-        };
-      }
-
-      const sameSlot = allCandidates.filter(
-        (item) =>
-          item.id !== candidate.id &&
-          item.day === candidate.day &&
-          item.slot === candidate.slot,
-      );
-
-      const teacherConflict = sameSlot.find(
-        (item) => item.teacher === candidate.teacher,
-      );
-      if (teacherConflict) {
-        return {
-          ok: false,
-          error: `Conflit enseignant (E-02) : ${candidate.teacher} enseigne déjà (${teacherConflict.module} · ${teacherConflict.group}) le ${dayLabel(candidate.day)} à ${slotRangeLabel(candidate.slot)}.`,
-        };
-      }
-
-      const roomConflict = sameSlot.find((item) => item.room === candidate.room);
-      if (roomConflict) {
-        return {
-          ok: false,
-          error: `Conflit salle (E-02) : ${candidate.room} est déjà occupée par ${roomConflict.module} (${roomConflict.group}) sur ce créneau.`,
-        };
-      }
-
-      const groupConflict = sameSlot.find(
-        (item) =>
-          item.promo === levelName && item.group === candidate.group,
-      );
-      if (groupConflict) {
-        return {
-          ok: false,
-          error: `Conflit groupe (E-02) : ${candidate.group} a déjà ${groupConflict.module} (${groupConflict.room}) sur ce créneau.`,
-        };
-      }
+      const check = sessionConflict({ promo: levelName, ...candidate }, allCandidates, rooms, { headcountOf: localHeadcount });
+      if (!check.ok) return { ...check, error: `${candidate.module} — ${check.error}` };
     }
-
     return { ok: true };
+  }
+
+  /** E-05 : rapport des conflits bloquants d'un niveau (semaine type). */
+  function levelConflictReport(levelName) {
+    return sessions
+      .filter((item) => item.promo === levelName && !item.date && item.status !== "rattrapage")
+      .map((item) => ({ session: item, check: sessionConflict(item, sessions, rooms, { headcountOf: localHeadcount }) }))
+      .filter(({ check }) => !check.ok)
+      .map(({ session, check }) => ({ sessionId: session.id, module: session.module, group: session.group, rule: check.rule, error: check.error }));
   }
 
   function saveLevelSessions(levelId, levelName, drafts) {
@@ -1264,13 +1204,22 @@ export function AppDataProvider({ children }) {
     if ((edtLevelStatus[levelId] ?? "brouillon") === "publie") {
       return { ok: false, error: "Cet EDT est déjà publié et verrouillé." };
     }
+    // E-05 : publication impossible tant qu'un conflit bloquant subsiste.
+    const conflicts = levelConflictReport(levelName);
+    if (conflicts.length > 0) {
+      return {
+        ok: false,
+        conflicts,
+        error: `Publication impossible (E-05) : ${conflicts.length} conflit(s) bloquant(s) — ${conflicts[0].error}`,
+      };
+    }
 
     const ts = nowTimestamp();
     setEdtLevelStatus((current) => ({ ...current, [levelId]: "publie" }));
     setEdtStatus("publie");
     setSessions((current) =>
       current.map((item) =>
-        item.promo === levelName ? { ...item, status: "publiee" } : item,
+        item.promo === levelName && !item.date && item.status !== "rattrapage" ? { ...item, status: "publiee" } : item,
       ),
     );
     setW1Timeline((current) =>
@@ -1288,7 +1237,9 @@ export function AppDataProvider({ children }) {
   }
 
   function createSession(input) {
-    if (edtStatus === "publie") {
+    // Verrou par niveau : publier la L3 ne verrouille pas les autres niveaux.
+    const levelOfInput = academicLevels.find((item) => item.name === (input.promo ?? "Licence 3"));
+    if (levelOfInput ? (edtLevelStatus[levelOfInput.id] ?? "brouillon") === "publie" : edtStatus === "publie") {
       return {
         ok: false,
         error:
@@ -1377,12 +1328,22 @@ export function AppDataProvider({ children }) {
               sessionId,
               token: data.token,
               expiresAt: data.expiresAt,
+              openedAt: current[sessionId]?.openedAt ?? Date.now(),
+              scanClosesAt: data.scanClosesAt ? Date.parse(data.scanClosesAt) : null,
             },
           }));
           return data;
         })
         .catch((error) => {
           if (error?.status !== 409) throw error;
+          // RG-09 : fenêtre de scan écoulée — l'appel reste ouvert pour la correction manuelle.
+          if (error?.payload?.code === "SCAN_WINDOW_CLOSED") {
+            setQrSessions((current) => ({
+              ...current,
+              [sessionId]: { ...(current[sessionId] ?? { sessionId }), windowClosed: true, expiresAt: 0 },
+            }));
+            return null;
+          }
           setClosedSessions((current) =>
             current[sessionId] !== undefined
               ? current
@@ -1398,6 +1359,7 @@ export function AppDataProvider({ children }) {
       sessionId,
       token: createQrToken(),
       expiresAt: Date.now() + QR_TTL_MS,
+      openedAt: qrSessions[sessionId]?.openedAt ?? Date.now(),
     };
     setQrSessions((current) => ({ ...current, [sessionId]: created }));
     return created;
@@ -1512,7 +1474,14 @@ export function AppDataProvider({ children }) {
     if (Date.now() > matchedQr.expiresAt) {
       return {
         ok: false,
-        error: "Code QR expiré (validité 60 s dépassée). Scannez le nouveau code.",
+        error: "Code QR expiré (validité 20 s dépassée). Scannez le nouveau code.",
+      };
+    }
+
+    if (Date.now() > (matchedQr.openedAt ?? Date.now()) + SCAN_WINDOW_MS) {
+      return {
+        ok: false,
+        error: "Scan refusé (RG-09) : la fenêtre de 15 min après l'ouverture de l'appel est dépassée.",
       };
     }
 
@@ -1546,6 +1515,13 @@ export function AppDataProvider({ children }) {
       };
     }
 
+    if (liveAttendance[session.id]?.[rosterEntry.id] === "present") {
+      return {
+        ok: false,
+        error: `Second scan refusé (RG-10) : votre présence est déjà enregistrée pour ${session.module}.`,
+      };
+    }
+
     markStudentAttendance(session.id, rosterEntry.id, "present");
     return {
       ok: true,
@@ -1554,10 +1530,12 @@ export function AppDataProvider({ children }) {
     };
   }
 
-  function triggerThresholdAlerts(recordsSnapshot, thresholdValue = absenceThreshold) {
+  function triggerThresholdAlerts(recordsSnapshot, thresholdValue = absenceThreshold, closedModule = null, affected = null) {
     const counts = new Map();
     recordsSnapshot.forEach((record) => {
       if (record.status === "justifiee") return;
+      if (closedModule && record.module !== closedModule) return;
+      if (affected && !affected.has(record.studentMatricule)) return;
       const key = `${record.studentMatricule}::${record.module}`;
       counts.set(key, {
         count: (counts.get(key)?.count ?? 0) + 1,
@@ -1565,21 +1543,23 @@ export function AppDataProvider({ children }) {
       });
     });
 
+    // RG-12 : la clôture ajoute une seule absence par étudiant et par matière,
+    // donc « = seuil » et « = seuil + 1 » ne surviennent qu'une fois par dépassement.
     counts.forEach(({ count, record }) => {
-      if (count >= thresholdValue) {
-        const alreadyProposed = exclusions.some(
-          (item) =>
-            item.studentMatricule === record.studentMatricule &&
-            item.module === record.module,
-        );
-        if (!alreadyProposed) {
-          pushNotification({
-            targetRoles: ["A1", "N1"],
-            targetMatricule: record.studentMatricule,
-            title: `Seuil d'absence franchi (${record.module})`,
-            message: `${record.studentName} a atteint ${count}/${thresholdValue} absences non justifiées en ${record.module}.`,
-          });
-        }
+      if (count === thresholdValue) {
+        pushNotification({
+          targetRoles: ["A1"],
+          targetMatricule: record.studentMatricule,
+          title: `Préavis : seuil d'absences atteint (${record.module})`,
+          message: `Vous avez ${count} absences non justifiées en ${record.module}, soit le maximum autorisé (${thresholdValue}). Une absence de plus déclenchera une alerte au chef de département.`,
+        });
+      } else if (count === thresholdValue + 1) {
+        pushNotification({
+          targetRoles: ["A1", "N1"],
+          targetMatricule: record.studentMatricule,
+          title: `Seuil d'absences dépassé (${record.module})`,
+          message: `${record.studentName} a ${count} absences non justifiées en ${record.module} (seuil : ${thresholdValue}).`,
+        });
       }
     });
   }
@@ -1626,7 +1606,9 @@ export function AppDataProvider({ children }) {
     if (newRecords.length > 0) {
       setAbsenceRecords((current) => {
         const updated = [...newRecords, ...current];
-        triggerThresholdAlerts(updated);
+        if (!isBackendConnected()) {
+          triggerThresholdAlerts(updated, absenceThreshold, session.module, new Set(newRecords.map((item) => item.studentMatricule)));
+        }
         return updated;
       });
     }
@@ -2964,14 +2946,15 @@ export function AppDataProvider({ children }) {
         unjustified,
         justified,
         rate,
-        // Même règle que le serveur : seuil atteint ou ≥ 20 % du volume horaire.
-        overThreshold: unjustified >= absenceThreshold || rate >= 20,
+        // RG-12 (même règle que le serveur) : préavis au seuil, alerte au-delà.
+        atThreshold: unjustified === absenceThreshold,
+        overThreshold: unjustified > absenceThreshold,
       };
     });
   }
 
-  const currentWeek = weekStart(new Date());
-  const weekSessions = sessions.filter((item) => !item.date || weekStart(item.date) === currentWeek);
+  // Rattrapages datés : affichés uniquement la semaine de cours où ils ont lieu.
+  const weekSessions = sessions.filter((item) => !item.date || weekStart(item.date) === TEACHING_WEEK_START);
 
   const flaggedStudents = (() => {
     const map = new Map();
@@ -2989,7 +2972,7 @@ export function AppDataProvider({ children }) {
       });
     });
     return [...map.values()]
-      .filter((entry) => entry.count >= absenceThreshold)
+      .filter((entry) => entry.count > absenceThreshold) // RG-12 : au-delà du seuil
       .sort((a, b) => b.count - a.count);
   })();
 
@@ -3026,6 +3009,7 @@ export function AppDataProvider({ children }) {
     publishLevelEdt,
     validateLevelSessions,
     validateSessionDraft,
+    levelConflictReport,
     getRoomAvailabilityForSlot,
     ensureQrSession,
     rotateQrSession,

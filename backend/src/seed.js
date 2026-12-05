@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { find, insert, list, replaceCollection } from "./db.js";
+import { find, insert, list, replaceCollection, update } from "./db.js";
 import { buildGrades } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
 
@@ -552,6 +552,13 @@ function buildSeedMessages() {
 export function ensureSeedExtensions() {
   const added = [];
 
+  // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
+  const threshold = find("meta", (item) => item.key === "absenceThreshold");
+  if (threshold && Number(threshold.value) === 3 && !threshold.setBy) {
+    update("meta", threshold.id, { value: 5 });
+    added.push("seuil d'absences RG-12 porté à 5");
+  }
+
   if (!find("users", (item) => item.matricule === "REC-2026-01")) {
     insert("users", buildRector(bcrypt.hashSync(DEMO_PASSWORD, 10)));
     added.push("compte Recteur (N3)");
@@ -789,7 +796,7 @@ export function seedData() {
       module: "Réseaux",
       absenceCount: 3,
       absenceRate: 20,
-      reason: "Seuil d'assiduité dépassé (3 absences non justifiées).",
+      reason: "Seuil d'assiduité dépassé (absences non justifiées au-delà du seuil).",
       status: "confirmed",
       proposedAt: "30 nov. 2026 · 10:12",
       decidedAt: "02 déc. 2026 · 15:40",
@@ -837,7 +844,7 @@ export function seedData() {
   replaceCollection("transmissions", []);
   replaceCollection("meta", [
     { id: "meta-edt", key: "edtStatus", value: "brouillon" },
-    { id: "meta-threshold", key: "absenceThreshold", value: 3 },
+    { id: "meta-threshold", key: "absenceThreshold", value: 5 },
     { id: "meta-seeded", key: "seededAt", value: new Date().toISOString() },
     { id: "meta-messages", key: "messagesSeeded", value: true },
     { id: "meta-wishes", key: "wishesSeeded", value: true },

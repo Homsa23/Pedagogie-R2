@@ -116,13 +116,21 @@ export function detectMissedRollCalls(now = new Date()) {
 
 function scoped(user) {
   const all = list("teacherAbsences");
+  // AE-04 : l'étudiant voit les séances annulées de son groupe (absence non levée).
+  if (user.role === "A1") {
+    return all
+      .filter((item) => item.promo === user.promo && (item.group === user.group || item.group === "Tous les groupes") && item.status !== "levee")
+      .map(({ id, sessionId, module, type, promo, group, room, day, slot, date, week, status, makeUpStatus, teacherName }) => ({
+        id, sessionId, module, type, promo, group, room, day, slot, date, week, status, makeUpStatus, teacherName,
+      }));
+  }
   if (user.role === "A2") {
     return all.filter((item) => item.teacherMatricule === user.matricule || item.teacherName === user.name);
   }
   return all;
 }
 
-router.get("/teacher-absences", requireAuth, requireRole("A2", "N1", "N2", "N3"), (req, res) => {
+router.get("/teacher-absences", requireAuth, requireRole("A1", "A2", "N1", "N2", "N3"), (req, res) => {
   let items = scoped(req.user);
   if (req.query.week) {
     const week = weekStart(String(req.query.week));

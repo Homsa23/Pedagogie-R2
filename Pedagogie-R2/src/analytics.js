@@ -374,7 +374,7 @@ export function absenceStats({
   modules,
   students,
   sessions,
-  threshold = 3,
+  threshold = 5,
   teacherAbsences = [],
   weights = DEFAULT_WEIGHTS,
   weeks = 1,
@@ -404,7 +404,7 @@ export function absenceStats({
         unjustified: unjustified.length,
         avgPerStudent: round1(avg),
         rate: pct(avg, totalSessions),
-        aboveThreshold: [...perStudent.values()].filter((count) => count >= threshold).length,
+        aboveThreshold: [...perStudent.values()].filter((count) => count > threshold).length, // RG-12 : au-delà du seuil
         exposure: roster.length * totalSessions,
       };
     })
@@ -439,7 +439,7 @@ export function absenceStats({
         absences
           .filter((item) => item.status !== "justifiee")
           .map((item) => `${item.studentMatricule}::${item.module}`)
-          .filter((key, _index, all) => all.filter((other) => other === key).length >= threshold)
+          .filter((key, _index, all) => all.filter((other) => other === key).length > threshold)
           .map((key) => key.split("::")[0]),
       ).size,
     },
@@ -463,4 +463,111 @@ export function elapsedWeeks(semesterStart, now = new Date()) {
   if (!start || !current) return 1;
   const weeks = Math.floor((current - start) / (7 * 86400000)) + 1;
   return Math.min(15, Math.max(1, weeks));
+}
+
+/* -------------------- Contrôles bloquants RG-04 à RG-07 -------------------- */
+
+export const SECTION_WIDE_GROUP = "Tous les groupes";
+/** RG-07 : CM → amphi ; TD → salle de TD ; TP → salle de TP ou laboratoire. */
+export const ROOM_TYPES_FOR_SESSION = { CM: ["Amphi"], TD: ["TD"], TP: ["TP", "Labo"] };
+const ROOM_TYPE_LABELS = { CM: "un amphi", TD: "une salle de TD", TP: "une salle de TP ou un laboratoire" };
+
+/** RG-06 : un CM (ou une séance « Tous les groupes ») concerne toute la section. */
+export function isSectionWide(session) {
+  return session?.type === "CM" || session?.type === "EMD" || session?.group === SECTION_WIDE_GROUP;
+}
+
+function sharesStudents(a, b) {
+  if (a.promo && b.promo && a.promo !== b.promo) return false;
+  return a.group === b.group || isSectionWide(a) || isSectionWide(b);
+}
+
+/**
+ * Premier conflit bloquant d'une séance candidate, ou { ok: true }.
+ * Le message nomme la règle, la ressource et la séance déjà en place (E-02).
+ *  - headcountOf(candidate) : effectif concerné (RG-07), null si inconnu ;
+ *  - une séance datée (rattrapage) ne se heurte qu'aux séances de ce jour-là.
+ */
+export function sessionConflict(candidate, sessions, rooms, { headcountOf = () => null, allowSameGroup = false } = {}) {
+  const room = rooms.find((item) => item.code === candidate.room);
+  if (!room) return { ok: false, rule: "E-06", error: "Salle introuvable dans le référentiel R13." };
+  if (room.status === "maintenance") {
+    return { ok: false, rule: "E-06", error: `Refus R13 (E-06) : ${room.code} est marquée « Maintenance » (${room.note || "indisponible"}).` };
+  }
+  const allowed = ROOM_TYPES_FOR_SESSION[candidate.type];
+  if (allowed && room.type && !allowed.includes(room.type)) {
+    return {
+      ok: false,
+      rule: "RG-07",
+      error: `Type de salle inadapté (RG-07) : un ${candidate.type} exige ${ROOM_TYPE_LABELS[candidate.type]} ; ${room.code} est de type ${room.type}.`,
+    };
+  }
+  const headcount = headcountOf(candidate);
+  if (headcount && room.capacity && headcount > room.capacity) {
+    const who = isSectionWide(candidate) ? `la section ${candidate.promo ?? ""}`.trim() : candidate.group;
+    return {
+      ok: false,
+      rule: "RG-07",
+      error: `Capacité insuffisante (RG-07) : ${room.code} compte ${room.capacity} places pour ${headcount} étudiants (${who}).`,
+    };
+  }
+
+  const when = `le ${candidate.day}${candidate.date ? ` ${candidate.date}` : ""} à ${candidate.slot}`;
+  const describe = (item) => `${item.module} (${item.type ?? "—"} · ${item.group} · ${item.room} · ${item.teacher})`;
+  const sameSlot = sessions.filter(
+    (item) =>
+      String(item.id) !== String(candidate.id ?? "__new__") &&
+      item.day === candidate.day &&
+      item.slot === candidate.slot &&
+      (!candidate.date || !item.date || item.date === candidate.date),
+  );
+  const teacherClash = sameSlot.find((item) => item.teacher === candidate.teacher);
+  if (teacherClash) {
+    return { ok: false, rule: "RG-04", error: `Conflit enseignant (RG-04) : ${candidate.teacher} assure déjà ${describe(teacherClash)} ${when}.` };
+  }
+  const roomClash = sameSlot.find((item) => item.room === candidate.room);
+  if (roomClash) {
+    return { ok: false, rule: "RG-05", error: `Conflit salle (RG-05) : ${candidate.room} est déjà occupée par ${describe(roomClash)} ${when}.` };
+  }
+  const groupClash = allowSameGroup ? null : sameSlot.find((item) => sharesStudents(item, candidate));
+  if (groupClash) {
+    const scope = isSectionWide(candidate) || isSectionWide(groupClash)
+      ? `la section ${candidate.promo ?? groupClash.promo} (un CM bloque tous ses groupes)`
+      : candidate.group;
+    return { ok: false, rule: "RG-06", error: `Conflit groupe (RG-06) : ${scope} a déjà ${describe(groupClash)} ${when}.` };
+  }
+  return { ok: true };
+}
+
+/* ------------------------ Semaine de cours affichée ------------------------ */
+
+const FR_MONTHS_LONG = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const FR_MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/** RG-01 : semaine dimanche → jeudi en cours, ou la suivante le vendredi et le samedi. */
+export function teachingWeekStart(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(`${value}T12:00:00`);
+  const start = weekStart(date);
+  return date.getDay() >= 5 ? addDays(start, 7) : start;
+}
+
+/** Jours de la semaine de cours : date ISO, numéro du jour, mois court et long. */
+export function teachingWeekDays(value = new Date()) {
+  const start = teachingWeekStart(value);
+  return WEEK_DAYS.map((id, index) => {
+    const iso = addDays(start, index);
+    const month = Number(iso.slice(5, 7)) - 1;
+    return { id, iso, numeric: iso.slice(8, 10), monthShort: FR_MONTHS_SHORT[month], monthLong: FR_MONTHS_LONG[month], year: iso.slice(0, 4) };
+  });
+}
+
+/** « 06 au 10 décembre 2026 » (ou « 27 décembre 2026 au 01 janvier 2027 »). */
+export function teachingWeekRange(value = new Date()) {
+  const days = teachingWeekDays(value);
+  const first = days[0];
+  const last = days[days.length - 1];
+  const tail = `${last.numeric} ${last.monthLong} ${last.year}`;
+  if (first.year !== last.year) return `${first.numeric} ${first.monthLong} ${first.year} au ${tail}`;
+  if (first.monthLong !== last.monthLong) return `${first.numeric} ${first.monthLong} au ${tail}`;
+  return `${first.numeric} au ${tail}`;
 }

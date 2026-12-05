@@ -173,7 +173,7 @@ function departmentStats(teachers, weeks) {
       modules: list("modules"),
       students: filter("users", (item) => item.role === "A1"),
       sessions,
-      threshold: Number(metaValue("absenceThreshold", 3)),
+      threshold: Number(metaValue("absenceThreshold", 5)),
       teacherAbsences,
       weights,
       weeks,

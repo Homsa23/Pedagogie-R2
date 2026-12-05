@@ -36,6 +36,7 @@ export const COLLECTIONS = [
   "rollCalls",
   "examSessions",
   "weeklyReports",
+  "absenceNotices",
   "meta",
 ];
 

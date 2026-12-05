@@ -37,8 +37,10 @@ function levelOf(promo) {
 }
 
 function isLevelPublished(promo) {
+  // Verrou par niveau : publier la L3 ne verrouille pas l'EDT des autres niveaux.
   const level = levelOf(promo);
-  return level?.status === "publie" || metaValue("edtStatus") === "publie";
+  if (level) return level.status === "publie";
+  return metaValue("edtStatus") === "publie";
 }
 
 function visibleSessions(user, query) {
@@ -109,6 +111,11 @@ router.get("/sessions", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json(visibleSessions(req.user, req.query));
 });
 
+router.get("/sessions/conflicts", requireAuth, requireRole("N1", "N2", "N3"), (req, res) => {
+  const conflicts = conflictReport(req.query.promo ? String(req.query.promo) : null);
+  res.json({ promo: req.query.promo ?? null, blocking: conflicts.length, conflicts });
+});
+
 router.get("/sessions/:id", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   const session = find("sessions", (item) => item.id === req.params.id);
   if (!session) return res.status(404).json({ error: "Séance introuvable." });
@@ -138,7 +145,7 @@ router.post("/sessions", requireAuth, requireRole("N1"), (req, res) => {
   const reason = changeReason(req);
   if (published && !reason) return res.status(409).json({ error: LOCK_ERROR });
   const check = validateSessionCandidate(
-    { ...candidate, promo: candidate.promo ?? "Licence 3" },
+    { ...candidate, promo: candidate.promo ?? "Licence 3", type: candidate.type ?? "CM" },
     list("sessions"),
     list("rooms"),
   );
@@ -268,6 +275,28 @@ router.post("/sessions/bulk", requireAuth, requireRole("N1"), (req, res) => {
   res.json({ ok: true, sessions: saved });
 });
 
+/** E-05 : rapport des conflits bloquants (RG-04 à RG-07, R13) des séances d'un niveau. */
+function conflictReport(promo) {
+  const all = list("sessions");
+  const rooms = list("rooms");
+  return all
+    .filter((item) => !item.date && (!promo || item.promo === promo))
+    .map((item) => ({ session: item, check: validateSessionCandidate(item, all, rooms) }))
+    .filter(({ check }) => !check.ok)
+    .map(({ session, check }) => ({
+      sessionId: session.id,
+      module: session.module,
+      type: session.type,
+      group: session.group,
+      day: session.day,
+      slot: session.slot,
+      room: session.room,
+      teacher: session.teacher,
+      rule: check.rule,
+      error: check.error,
+    }));
+}
+
 router.post("/sessions/publish", requireAuth, requireRole("N1"), (req, res) => {
   const { levelId, levelName } = req.body ?? {};
   const level = find("levels", (item) => item.id === levelId);
@@ -278,11 +307,21 @@ router.post("/sessions/publish", requireAuth, requireRole("N1"), (req, res) => {
       .json({ error: "Cet EDT est déjà publié et verrouillé." });
   }
   const promo = levelName ?? level.name;
-  const levelSessions = filter("sessions", (item) => item.promo === promo);
+  // Semaine type uniquement : les rattrapages datés gardent leur statut.
+  const levelSessions = filter("sessions", (item) => item.promo === promo && !item.date && item.status !== "rattrapage");
   if (levelSessions.length === 0) {
     return res
       .status(409)
       .json({ error: "Aucune séance à publier pour ce niveau." });
+  }
+  // E-05 : publication impossible tant qu'un conflit bloquant subsiste.
+  const conflicts = conflictReport(promo);
+  if (conflicts.length > 0) {
+    return res.status(409).json({
+      code: "BLOCKING_CONFLICTS",
+      error: `Publication impossible (E-05) : ${conflicts.length} conflit(s) bloquant(s) à résoudre.`,
+      conflicts,
+    });
   }
   levelSessions.forEach((item) =>
     update("sessions", item.id, { status: "publiee" }),

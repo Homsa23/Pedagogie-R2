@@ -223,7 +223,7 @@ router.post(
         list("rooms"),
       );
       if (!check.ok) {
-        const noRoom = /^(Conflit salle|Refus R13|Salle introuvable)/.test(check.error);
+        const noRoom = ["RG-05", "RG-07", "E-06"].includes(check.rule); // salle occupée, inadaptée ou indisponible
         recordAudit({
           req,
           action: noRoom ? "MAKEUP_NO_ROOM" : "MAKEUP_CONFLICT",

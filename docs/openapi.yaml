@@ -177,10 +177,36 @@ paths:
       responses:
         "200": { description: Supprimée }
         "409": { description: EDT verrouillé }
+  /api/sessions/conflicts:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Rapport des conflits bloquants avant publication (E-05, N1/N2/N3)
+      description: Contrôle chaque séance de la semaine type contre RG-04 (enseignant), RG-05 (salle, toute la faculté), RG-06 (groupe ; un CM bloque toute la section), RG-07 (capacité et type de salle) et R13 (maintenance).
+      parameters:
+        - { in: query, name: promo, schema: { type: string, example: Licence 3 } }
+      responses:
+        "200":
+          description: Rapport
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promo: { type: string, nullable: true }
+                  blocking: { type: integer }
+                  conflicts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sessionId: { type: string }
+                        module: { type: string }
+                        rule: { type: string, enum: [RG-04, RG-05, RG-06, RG-07, E-06] }
+                        error: { type: string }
   /api/sessions/validate:
     post:
       tags: [Emploi du temps (M1 / W1)]
-      summary: Vérifier conflits et R13 sur un brouillon (N1)
+      summary: Vérifier conflits (RG-04 à RG-07) et R13 sur un brouillon (N1)
       requestBody:
         content:
           application/json:
@@ -226,7 +252,7 @@ paths:
                 levelName: { type: string, example: Licence 3 }
       responses:
         "200": { description: Publié }
-        "409": { description: Déjà publié / aucune séance }
+        "409": { description: "Déjà publié, aucune séance, ou code BLOCKING_CONFLICTS (E-05) avec la liste des conflits" }
   /api/sessions/meta/status:
     get:
       tags: [Emploi du temps (M1 / W1)]
@@ -291,7 +317,7 @@ paths:
   /api/attendance/sessions/{sessionId}/qr:
     post:
       tags: [Présences & QR (M2 / W2)]
-      summary: Émettre un QR signé (A2/N1, validité 60 s)
+      summary: Émettre un QR signé (A2/N1, renouvelé toutes les 20 s — RG-10)
       parameters:
         - { in: path, name: sessionId, required: true, schema: { type: string } }
       responses:
@@ -305,10 +331,11 @@ paths:
                   sessionId: { type: string }
                   token: { type: string }
                   expiresAt: { type: integer }
-                  ttlSeconds: { type: integer, example: 60 }
+                  ttlSeconds: { type: integer, example: 20 }
+                  scanClosesAt: { type: string, format: date-time, description: "Fin de la fenêtre de scan (RG-09 : ouverture + 15 min)" }
                   qrPayload: { type: string }
         "403": { description: Séance non assignée }
-        "409": { description: Appel clôturé }
+        "409": { description: "Appel clôturé, ou code SCAN_WINDOW_CLOSED (RG-09)" }
   /api/attendance/scan:
     post:
       tags: [Présences & QR (M2 / W2)]
@@ -323,8 +350,10 @@ paths:
                 code: { type: string, example: "SES-1-AB12CD34.EF56" }
       responses:
         "200": { description: Présence enregistrée }
-        "400": { description: QR invalide ou expiré }
-        "403": { description: Groupe non concerné (P-02) }
+        "400": { description: QR invalide ou révoqué }
+        "403": { description: Étudiant non inscrit à la séance (RG-10) }
+        "409": { description: "Appel clôturé, ROLL_CALL_NOT_OPEN, SCAN_WINDOW_CLOSED (RG-09) ou ALREADY_SCANNED (second scan, RG-10)" }
+        "410": { description: QR expiré }
   /api/attendance/sessions/{sessionId}:
     get:
       tags: [Présences & QR (M2 / W2)]
@@ -353,7 +382,7 @@ paths:
     post:
       tags: [Présences & QR (M2 / W2)]
       summary: Clôturer l'appel, créer les absences et alertes de seuil
-      description: Clôture l'appel du jour (un appel par séance et par date). Chaque absent reçoit une absence unique pour (étudiant, séance, date) — une séance hebdomadaire manquée plusieurs semaines compte plusieurs absences ; notification de l'étudiant et alerte de seuil (A1 + N1).
+      description: "Clôture l'appel du jour (un appel par séance et par date). Chaque absent reçoit une absence unique pour (étudiant, séance, date). RG-12 (seuil 5 par défaut) : à la 5e absence non justifiée dans la matière, préavis à l'étudiant (une seule fois) ; à la 6e, alerte au chef de département et à l'étudiant. Un justificatif accepté recalcule et réarme l'alerte. Réponse : warnings (préavis) et alerts."
       parameters:
         - { in: path, name: sessionId, required: true, schema: { type: string } }
       requestBody:

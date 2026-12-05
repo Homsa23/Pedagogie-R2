@@ -1,4 +1,5 @@
-import { find, insert } from "./db.js";
+import { find, insert, list } from "./db.js";
+import { isSectionWide, sessionConflict } from "./analytics.js";
 
 export const DAY_LABELS = {
   dimanche: "dimanche",
@@ -135,61 +136,15 @@ export function notificationVisibleTo(item, user) {
   return true;
 }
 
+/** Effectif d'une séance (RG-07) : le groupe, ou toute la section pour un CM. */
+export function sessionHeadcount(session) {
+  const students = list("users").filter((item) => item.role === "A1" && (!session.promo || item.promo === session.promo));
+  return (isSectionWide(session) ? students : students.filter((item) => item.group === session.group)).length || null;
+}
+
+/** Contrôles bloquants RG-04 à RG-07 + R13 (règles partagées avec le frontend, analytics.js). */
 export function validateSessionCandidate(candidate, allSessions, rooms, options = {}) {
-  const room = rooms.find((item) => item.code === candidate.room);
-  if (!room) {
-    return { ok: false, error: "Salle introuvable dans le référentiel R13." };
-  }
-  if (room.status === "maintenance") {
-    return {
-      ok: false,
-      error: `Refus R13 : ${room.code} est marquée « Maintenance » (${room.note || "indisponible"}).`,
-    };
-  }
-
-  // Séance datée (rattrapage, AE-07) : seules comptent les séances qui ont
-  // réellement lieu ce jour-là — semaine type du même jour + séances datées
-  // du même jour. Séance hebdomadaire : toutes les séances du même jour.
-  const sameSlot = allSessions.filter(
-    (item) =>
-      String(item.id) !== String(candidate.id ?? "__new__") &&
-      item.day === candidate.day &&
-      item.slot === candidate.slot &&
-      (!candidate.date || !item.date || item.date === candidate.date),
-  );
-
-  const teacherConflict = sameSlot.find(
-    (item) => item.teacher === candidate.teacher,
-  );
-  if (teacherConflict) {
-    return {
-      ok: false,
-      error: `Conflit enseignant (E-02) : ${candidate.teacher} enseigne déjà (${teacherConflict.module} · ${teacherConflict.group}) le ${dayLabel(candidate.day)} à ${slotRangeLabel(candidate.slot)}.`,
-    };
-  }
-
-  const roomConflict = sameSlot.find(
-    (item) => item.room === candidate.room,
-  );
-  if (roomConflict) {
-    return {
-      ok: false,
-      error: `Conflit salle (E-02) : ${candidate.room} est déjà occupée par ${roomConflict.module} (${roomConflict.group}) sur ce créneau.`,
-    };
-  }
-
-  const groupConflict = sameSlot.find(
-    (item) =>
-      item.group === candidate.group && item.promo === candidate.promo,
-  );
-  if (groupConflict && !options.allowSameGroup) {
-    return {
-      ok: false,
-      error: `Conflit groupe (E-02) : ${candidate.group} a déjà ${groupConflict.module} (${groupConflict.room}) sur ce créneau.`,
-    };
-  }
-
-  return { ok: true };
+  return sessionConflict(candidate, allSessions, rooms, { headcountOf: sessionHeadcount, ...options });
 }
 
 export function canAccessResource(resource, user) {

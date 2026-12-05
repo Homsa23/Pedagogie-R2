@@ -14,11 +14,10 @@ process.env.PUI_DATA_DIR = path.join(TMP, "data");
 process.env.PUI_UPLOAD_DIR = path.join(TMP, "uploads");
 process.env.PUI_NO_LISTEN = "1";
 process.env.FIREBASE_PROJECT_ID = "";
-process.env.QR_TTL_SECONDS = "60";
 
 const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");
-const { insert, list } = await import("../src/db.js");
+const { insert, list, update } = await import("../src/db.js");
 const { ensureSeedExtensions } = await import("../src/seed.js");
 const { sameDepartment } = await import("../src/helpers.js");
 const { computeAutoAssignments } = await import("../src/wishLogic.js");
@@ -299,12 +298,13 @@ describe("2. Protection des liens directs (M3)", () => {
 
 /* ------------------------------------------------------------------------ */
 describe("3. QR code de présence", () => {
-  test("TTL backend = 60 s (aligné avec le compte à rebours frontend)", async () => {
+  test("RG-10 : QR renouvelé toutes les 20 s (aligné avec le compte à rebours frontend)", async () => {
     const res = await call("POST", "/api/attendance/sessions/ses-18/qr", { as: "teacher" });
     assert.equal(res.status, 200);
-    assert.equal(res.body.ttlSeconds, 60);
+    assert.equal(res.body.ttlSeconds, 20);
     const remaining = res.body.expiresAt - Date.now();
-    assert.ok(remaining > 55_000 && remaining <= 60_000);
+    assert.ok(remaining > 15_000 && remaining <= 20_000);
+    assert.ok(res.body.scanClosesAt, "fin de la fenêtre de scan RG-09 renvoyée");
   });
 
   test("Un nouveau QR invalide le précédent", async () => {
@@ -355,11 +355,15 @@ describe("3. QR code de présence", () => {
       body: { code: issued.body.qrPayload },
     });
     assert.equal(ok.status, 200);
+    const current = (await call("POST", "/api/attendance/sessions/ses-18/qr", { as: "teacher" })).body.qrPayload;
+    const second = await call("POST", "/api/attendance/scan", { as: "studentG1", body: { code: current } });
+    assert.equal(second.status, 409, "RG-10 : un second scan est refusé");
+    assert.equal(second.body.code, "ALREADY_SCANNED");
     const close = await call("POST", "/api/attendance/sessions/ses-18/close", { as: "teacher" });
     assert.equal(close.status, 200);
     const late = await call("POST", "/api/attendance/scan", {
       as: "studentG1",
-      body: { code: issued.body.qrPayload },
+      body: { code: current },
     });
     assert.equal(late.status, 409);
   });
@@ -1155,6 +1159,10 @@ describe("8. Rapports hebdomadaires, notifications, EMD, PDF et statistiques", (
   });
 
   test("Notification : séance modifiée après publication (motif) → A1 du groupe + enseignant", async () => {
+    // Verrou par niveau : publier la Licence 3 avant de la modifier.
+    if (list("levels").find((item) => item.id === "lvl-l3")?.status !== "publie") {
+      assert.equal((await call("POST", "/api/sessions/publish", { as: "n1", body: { levelId: "lvl-l3" } })).status, 200);
+    }
     const noReason = await call("PUT", "/api/sessions/ses-1", { as: "n1", body: { slot: "11:00" } });
     assert.equal(noReason.status, 409);
     const moved = await call("PUT", "/api/sessions/ses-1", {
@@ -1406,16 +1414,14 @@ describe("9. Appel → absences étudiant : une absence par séance ET par semai
     assert.equal((await call("POST", "/api/attendance/sessions/ses-1/qr", { as: "teacher" })).status, 200, "QR à nouveau disponible");
     const close = await closeSes1();
     assert.equal(close.status, 200);
-    assert.ok(close.body.alerts.some((alert) => alert.studentMatricule === SADAOUI && alert.module === "Algorithmique" && alert.count === 3));
+    assert.ok(!close.body.alerts.some((alert) => alert.studentMatricule === SADAOUI), "3 absences < seuil RG-12 (5) : pas d'alerte");
     const stats = await algo();
     assert.equal(stats.unjustified, 3);
-    assert.equal(stats.overThreshold, true);
+    assert.equal(stats.overThreshold, false);
     assert.deepEqual((await algoAbsences()).map((item) => item.isoDate).sort(), ["2026-12-01", "2026-12-06", "2026-12-13"]);
     const studentNotifs = (await call("GET", "/api/notifications", { as: "studentG1" })).body;
     assert.equal(studentNotifs.filter((item) => item.title === "Absence enregistrée (Algorithmique)").length, 2);
-    assert.ok(studentNotifs.some((item) => item.title === "Seuil d'absence franchi (Algorithmique)"));
-    const n1 = (await call("GET", "/api/notifications", { as: "n1" })).body;
-    assert.ok(n1.some((item) => item.title === "Seuil d'absence franchi (Algorithmique)" && item.targetMatricule === SADAOUI));
+    assert.ok(!studentNotifs.some((item) => /Seuil d'absences dépassé|Préavis/.test(item.title)));
     // Le chef de département voit les 3 absences (justificatifs / exclusion).
     const all = (await call("GET", "/api/absences", { as: "n1" })).body.filter((item) => item.studentMatricule === SADAOUI && item.module === "Algorithmique");
     assert.equal(all.length, 3);
@@ -1507,5 +1513,112 @@ describe("10. Rattrapage lié à la séance manquée (W3.5 / AE-07) et données 
     assert.ok(added.some((line) => /ancien format/.test(line)));
     assert.ok(!list("wishes").some((item) => item.id === "wish-camp-legacy"));
     assert.ok(list("wishes").every((item) => item.teacherMatricule));
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("11. Règles du CDC : fenêtre d'appel (RG-09), seuil (RG-12), conflits (RG-06/RG-07), publication (E-05)", () => {
+  after(() => setClock(null));
+
+  test("AE-04 : l'étudiant voit les séances annulées de son seul groupe (sans le motif de l'enseignant)", async () => {
+    const g1 = await call("GET", "/api/teacher-absences", { as: "studentG1" });
+    assert.equal(g1.status, 200);
+    assert.ok(g1.body.length > 0);
+    assert.ok(g1.body.every((item) => item.group === "Groupe 1" && item.status !== "levee"));
+    assert.ok(g1.body.every((item) => item.reason === undefined && item.regularization === undefined));
+    const g2 = await call("GET", "/api/teacher-absences", { as: "studentG2" });
+    assert.ok(g2.body.every((item) => item.group === "Groupe 2"));
+  });
+
+  test("RG-09 : scan refusé après 15 min, plus aucun QR émis ensuite", async () => {
+    setClock("2027-02-04T16:02:00"); // jeudi, ses-18 (Réseaux TD G1, 16:00)
+    const qr = await call("POST", "/api/attendance/sessions/ses-18/qr", { as: "teacher" });
+    assert.equal(qr.status, 200);
+    setClock("2027-02-04T16:18:00");
+    const late = await call("POST", "/api/attendance/scan", { as: "studentG1", body: { code: qr.body.qrPayload } });
+    assert.equal(late.status, 409);
+    assert.equal(late.body.code, "SCAN_WINDOW_CLOSED");
+    const reissue = await call("POST", "/api/attendance/sessions/ses-18/qr", { as: "teacher" });
+    assert.equal(reissue.status, 409);
+    setClock(null);
+  });
+
+  test("RG-12 : préavis à la 5e absence (une fois), alerte N1 + étudiant à la 6e, réarmée après justificatif", async () => {
+    const SADAOUI = "202331045891";
+    const algo = async () =>
+      (await call("GET", `/api/absences/stats/${SADAOUI}`, { as: "studentG1" })).body.stats.find((row) => row.name === "Algorithmique");
+    const closeOn = async (iso) => {
+      setClock(`${iso}T08:20:00`);
+      return call("POST", "/api/attendance/sessions/ses-1/close", { as: "teacher", body: { records: {} } });
+    };
+    const titles = async (alias) =>
+      (await call("GET", "/api/notifications", { as: alias })).body.filter((item) => item.targetMatricule === SADAOUI).map((item) => item.title);
+    const base = (await algo()).unjustified;
+    // Compléter l'historique jusqu'à 4 absences non justifiées.
+    for (let i = base; i < 4; i += 1) {
+      insert("absences", { studentMatricule: SADAOUI, studentName: "Sadaoui Mohamed Chafik", group: "Groupe 1", promo: "Licence 3", module: "Algorithmique", sessionId: "ses-1", date: "hist", isoDate: `2026-10-0${i + 1}`, status: "non_justifiee" });
+    }
+    assert.equal((await algo()).unjustified, 4);
+
+    const fifth = await closeOn("2027-01-10");
+    assert.ok(fifth.body.warnings.some((item) => item.studentMatricule === SADAOUI && item.count === 5));
+    assert.ok(!fifth.body.alerts.some((item) => item.studentMatricule === SADAOUI));
+    assert.equal((await titles("studentG1")).filter((t) => t === "Préavis : seuil d'absences atteint (Algorithmique)").length, 1);
+    assert.ok(!(await titles("n1")).includes("Seuil d'absences dépassé (Algorithmique)"), "pas d'alerte N1 au seuil");
+    let stats = await algo();
+    assert.deepEqual([stats.atThreshold, stats.overThreshold], [true, false]);
+
+    const sixth = await closeOn("2027-01-17");
+    assert.ok(sixth.body.alerts.some((item) => item.studentMatricule === SADAOUI && item.count === 6));
+    assert.ok((await titles("n1")).includes("Seuil d'absences dépassé (Algorithmique)"));
+    assert.ok((await titles("studentG1")).includes("Seuil d'absences dépassé (Algorithmique)"));
+    assert.equal((await algo()).overThreshold, true);
+
+    const seventh = await closeOn("2027-01-24");
+    assert.ok(!seventh.body.alerts.some((item) => item.studentMatricule === SADAOUI), "une seule alerte par dépassement");
+    assert.equal((await titles("studentG1")).filter((t) => t === "Préavis : seuil d'absences atteint (Algorithmique)").length, 1, "préavis envoyé une seule fois");
+
+    // Deux justificatifs acceptés : 7 → 5, l'étudiant sort de la liste au-delà du seuil.
+    const pending = list("absences").filter((item) => item.studentMatricule === SADAOUI && item.module === "Algorithmique" && item.status === "non_justifiee").slice(0, 2);
+    for (const absence of pending) {
+      update("absences", absence.id, { status: "en_attente", justificatif: { name: "certificat.pdf" } });
+      assert.equal((await call("POST", `/api/absences/${absence.id}/review`, { as: "n1", body: { decision: "accept" } })).status, 200);
+    }
+    stats = await algo();
+    assert.deepEqual([stats.unjustified, stats.overThreshold], [5, false]);
+    // Réarmée : un nouveau dépassement alerte à nouveau le chef de département.
+    const again = await closeOn("2027-01-31");
+    assert.ok(again.body.alerts.some((item) => item.studentMatricule === SADAOUI && item.count === 6));
+    setClock(null);
+  });
+
+  test("RG-07 : type de salle et capacité ; RG-06 : un CM bloque tous les groupes de la section", async () => {
+    const create = (body) => call("POST", "/api/sessions", { as: "n1", body: { promo: "Licence 3", teacher: "Pr. Nadia Mansouri", reason: "Contrôle RG-06 / RG-07", ...body } });
+    const tdInAmphi = await create({ day: "jeudi", slot: "11:00", module: "Réseaux", type: "TD", group: "Groupe 2", room: "Amphi A" });
+    assert.equal(tdInAmphi.status, 409);
+    assert.match(tdInAmphi.body.error, /RG-07/);
+    const crowdedLab = await create({ day: "jeudi", slot: "11:00", module: "Réseaux", type: "TP", group: "Tous les groupes", room: "Labo C-05" });
+    assert.equal(crowdedLab.status, 409);
+    assert.match(crowdedLab.body.error, /Capacité insuffisante \(RG-07\) : Labo C-05 compte 25 places pour 30 étudiants/);
+    // ses-2 : TD Groupe 1 le dimanche à 09:30 → un CM du Groupe 2 au même créneau bloque la section.
+    const cm = await create({ day: "dimanche", slot: "09:30", module: "Réseaux", type: "CM", group: "Groupe 2", room: "Amphi A" });
+    assert.equal(cm.status, 409);
+    assert.match(cm.body.error, /Conflit groupe \(RG-06\).*section Licence 3/);
+    assert.match(cm.body.error, /Salle B-04/, "le message nomme la séance déjà en place");
+  });
+
+  test("E-05 : rapport de conflits et publication bloquée tant qu'un conflit subsiste", async () => {
+    insert("sessions", { id: "l2-a", promo: "Licence 2", day: "lundi", slot: "11:00", module: "Analyse 1", type: "TD", group: "Groupe 1", room: "Salle A-05", teacher: "Pr. Nadia Mansouri", status: "brouillon" });
+    insert("sessions", { id: "l2-b", promo: "Licence 2", day: "lundi", slot: "11:00", module: "Algorithmique 1", type: "TD", group: "Groupe 2", room: "Salle A-05", teacher: "Mme Lila Zerrouki", status: "brouillon" });
+    const report = await call("GET", "/api/sessions/conflicts?promo=Licence%202", { as: "n1" });
+    assert.equal(report.status, 200);
+    assert.ok(report.body.blocking >= 2);
+    assert.ok(report.body.conflicts.every((item) => item.rule === "RG-05"));
+    const blocked = await call("POST", "/api/sessions/publish", { as: "n1", body: { levelId: "lvl-l2" } });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.code, "BLOCKING_CONFLICTS");
+    assert.equal((await call("DELETE", "/api/sessions/l2-b", { as: "n1" })).status, 200);
+    assert.equal((await call("GET", "/api/sessions/conflicts?promo=Licence%202", { as: "n1" })).body.blocking, 0);
+    assert.equal((await call("POST", "/api/sessions/publish", { as: "n1", body: { levelId: "lvl-l2" } })).status, 200);
   });
 });

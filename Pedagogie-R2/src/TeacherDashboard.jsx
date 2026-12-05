@@ -35,6 +35,7 @@ import {
   MODULES,
   PROMOS,
   QR_TTL_MS,
+  SCAN_WINDOW_MS,
   SLOT_INDEX,
   TIME_SLOTS,
   dayLabel,
@@ -492,7 +493,7 @@ function TeacherNextSession({ nextSession, whenLabel, onLaunchCall }) {
           Lancer l'appel
         </button>
         <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-          QR dynamique · Rotation 60 s
+          QR dynamique · Rotation 20 s
         </span>
       </div>
     </section>
@@ -1396,8 +1397,9 @@ function QrPanel({
   onRegenerate,
   onSimulateScan,
   disabled,
+  windowClosed = false,
 }) {
-  const progress = Math.round((secondsLeft / 60) * 100);
+  const progress = Math.round((secondsLeft / QR_TTL_SECONDS) * 100);
   const fallbackCode = `${session.id.toUpperCase()}-${qrToken}`;
 
   return (
@@ -1414,11 +1416,18 @@ function QrPanel({
           QR code de présence
         </h2>
         <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-          Rotation 60 s
+          Rotation 20 s
         </span>
       </div>
 
-      <div className="mt-4 flex justify-center">
+      {windowClosed ? (
+        <p role="status" className="mt-4 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E]">
+          Fenêtre de scan terminée (RG-09 : 15 min après l'ouverture de l'appel). Corrigez
+          manuellement les présences puis clôturez l'appel.
+        </p>
+      ) : null}
+
+      <div className={`mt-4 flex justify-center ${windowClosed ? "hidden" : ""}`}>
         <div className="rounded-xl border border-slate-200 bg-white p-3">
           <QRCodeSVG
             value={`PUI-R2|${session.id}|${qrToken}`}
@@ -1442,7 +1451,7 @@ function QrPanel({
           role="progressbar"
           aria-label="Temps avant régénération du QR code"
           aria-valuemin={0}
-          aria-valuemax={30}
+          aria-valuemax={QR_TTL_SECONDS}
           aria-valuenow={secondsLeft}
           className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100"
         >
@@ -1540,6 +1549,10 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
   // d'émettre un QR (évite de demander un QR pour un appel déjà clôturé).
   const remoteKnown = !isBackendConnected() || remote.sessionId === session?.id;
   const activeQr = session ? qrSessions[session.id] : null;
+  // RG-09 : plus de QR au-delà de 15 min après l'ouverture de l'appel.
+  const scanWindowClosed =
+    Boolean(activeQr?.windowClosed) ||
+    Boolean(activeQr?.openedAt && Date.now() > activeQr.openedAt + SCAN_WINDOW_MS);
   const qrToken = activeQr?.token ?? "INIT0000";
   const sessionKey = session?.id;
   const sessionGroup = session?.group;
@@ -1617,13 +1630,13 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
 
   useEffect(() => {
     // ensureQrSession réutilise le QR encore valide, sinon en émet un nouveau.
-    if (session && remoteKnown && !isClosed && !remoteClosed) {
+    if (session && remoteKnown && !isClosed && !remoteClosed && !scanWindowClosed) {
       ensureQrSession(session);
     }
-  }, [session, remoteKnown, activeQr, isClosed, remoteClosed, ensureQrSession]);
+  }, [session, remoteKnown, activeQr, isClosed, remoteClosed, scanWindowClosed, ensureQrSession]);
 
   useEffect(() => {
-    if (!session || !remoteKnown || isClosed || remoteClosed) return undefined;
+    if (!session || !remoteKnown || isClosed || remoteClosed || scanWindowClosed) return undefined;
 
     if (secondsLeft <= 0) {
       rotateQrSession(session.id);
@@ -1636,7 +1649,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
       1000,
     );
     return () => window.clearTimeout(timer);
-  }, [secondsLeft, remoteKnown, isClosed, remoteClosed, session, rotateQrSession]);
+  }, [secondsLeft, remoteKnown, isClosed, remoteClosed, scanWindowClosed, session, rotateQrSession]);
 
   if (!session) {
     return (
@@ -1768,6 +1781,7 @@ function PresencesTab({ teacherSessions, sessionId, onSessionChange }) {
           onRegenerate={regenerate}
           onSimulateScan={simulateScan}
           disabled={isClosed}
+          windowClosed={scanWindowClosed && !isClosed}
         />
 
         <section

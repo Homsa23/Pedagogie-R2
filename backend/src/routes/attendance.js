@@ -1,14 +1,7 @@
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  find,
-  filter,
-  insert,
-  list,
-  update,
-  UPLOAD_DIR,
-} from "../db.js";
+import { find, filter, insert, list, update, UPLOAD_DIR, replaceCollection } from "../db.js";
 import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import {
@@ -22,6 +15,7 @@ import { issueQrToken, verifyQrToken, QR_TTL_SECONDS } from "../qr.js";
 import { justificatifUpload } from "../upload.js";
 import { recordRollCall } from "./teacherAbsences.js";
 import { now as clockNow } from "../clock.js";
+import { SCAN_WINDOW_MINUTES } from "../qr.js";
 import { localIsoDate } from "../analytics.js";
 
 const router = express.Router();
@@ -75,31 +69,77 @@ function rosterForGroup(group) {
   );
 }
 
-function thresholdValue() {
+/** RG-12 : seuil d'absences fixé par le chef de département, 5 par défaut. */
+export const DEFAULT_ABSENCE_THRESHOLD = 5;
+
+export function thresholdValue() {
   const entry = find("meta", (item) => item.key === "absenceThreshold");
-  return Number(entry?.value ?? 3);
+  const value = Number(entry?.value);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_ABSENCE_THRESHOLD;
 }
 
-function evaluateModuleAlert(matricule) {
-  const records = filter(
+function unjustifiedCount(matricule, module) {
+  return filter(
     "absences",
-    (item) =>
-      item.studentMatricule === matricule && item.status !== "justifiee",
-  );
-  const byModule = new Map();
-  records.forEach((record) => {
-    byModule.set(record.module, (byModule.get(record.module) ?? 0) + 1);
-  });
-  const alerts = [];
-  byModule.forEach((count, module) => {
-    const meta = find("modules", (item) => item.name === module);
-    const total = meta?.totalSessions ?? 12;
-    const rate = Math.min(100, Math.round((count / total) * 100));
-    if (count >= thresholdValue() || rate >= 20) {
-      alerts.push({ module, count, rate });
+    (item) => item.studentMatricule === matricule && item.module === module && item.status !== "justifiee",
+  ).length;
+}
+
+const noticeOf = (matricule, module, kind) =>
+  find("absenceNotices", (item) => item.matricule === matricule && item.module === module && item.kind === kind);
+
+/**
+ * RG-12 / P-05 / P-06, évalué à la clôture de l'appel :
+ *  - à la dernière absence autorisée (= seuil) : préavis à l'étudiant, une seule fois par matière ;
+ *  - au-delà (seuil + 1) : alerte au chef de département ET à l'étudiant.
+ */
+function evaluateThreshold(student, module) {
+  const threshold = thresholdValue();
+  const count = unjustifiedCount(student.matricule, module);
+  const events = [];
+  if (count >= threshold && !noticeOf(student.matricule, module, "preavis")) {
+    insert("absenceNotices", { matricule: student.matricule, module, kind: "preavis", count, createdAt: new Date().toISOString() });
+    if (count === threshold) {
+      createNotification({
+        targetRoles: ["A1"],
+        targetMatricule: student.matricule,
+        targetTab: "absences",
+        targetId: student.matricule,
+        title: `Préavis : seuil d'absences atteint (${module})`,
+        message: `Vous avez ${count} absences non justifiées en ${module}, soit le maximum autorisé (${threshold}). Une absence de plus déclenchera une alerte au chef de département.`,
+      });
+      events.push({ kind: "preavis", module, count, threshold, studentMatricule: student.matricule });
     }
-  });
-  return alerts;
+  }
+  if (count > threshold && !noticeOf(student.matricule, module, "alerte")) {
+    insert("absenceNotices", { matricule: student.matricule, module, kind: "alerte", count, createdAt: new Date().toISOString() });
+    createNotification({
+      targetRoles: ["A1", "N1"],
+      targetMatricule: student.matricule,
+      targetTab: "absences",
+      targetId: student.matricule,
+      title: `Seuil d'absences dépassé (${module})`,
+      message: `${student.name} a ${count} absences non justifiées en ${module} (seuil : ${threshold}).`,
+    });
+    events.push({ kind: "alerte", module, count, threshold, studentMatricule: student.matricule });
+  }
+  return events;
+}
+
+/** RG-13 : un justificatif accepté recalcule l'alerte (l'étudiant repasse sous le seuil). */
+function rearmThreshold(matricule, module) {
+  const threshold = thresholdValue();
+  const count = unjustifiedCount(matricule, module);
+  const stale = list("absenceNotices").filter(
+    (item) =>
+      item.matricule === matricule &&
+      item.module === module &&
+      ((item.kind === "alerte" && count <= threshold) || (item.kind === "preavis" && count < threshold)),
+  );
+  if (stale.length) {
+    const ids = new Set(stale.map((item) => item.id));
+    replaceCollection("absenceNotices", list("absenceNotices").filter((item) => !ids.has(item.id)));
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -122,8 +162,15 @@ router.post(
     if (attendance?.closedAt) {
       return res.status(409).json({ error: "L'appel de cette séance est clôturé." });
     }
+    const rollCall = recordRollCall(session.id, clockNow());
+    const scanClosesAt = new Date(new Date(rollCall.openedAt).getTime() + SCAN_WINDOW_MINUTES * 60_000);
+    if (clockNow() > scanClosesAt) {
+      return res.status(409).json({
+        code: "SCAN_WINDOW_CLOSED",
+        error: `Fenêtre de scan terminée (RG-09 : ${SCAN_WINDOW_MINUTES} min après l'ouverture de l'appel). Corrigez manuellement puis clôturez l'appel.`,
+      });
+    }
     const record = issueQrToken(session.id);
-    recordRollCall(session.id, clockNow());
     recordAudit({
       req,
       action: "ATTENDANCE_QR_ISSUE",
@@ -135,6 +182,7 @@ router.post(
       token: record.token,
       expiresAt: record.expiresAt,
       ttlSeconds: record.ttlSeconds,
+      scanClosesAt: scanClosesAt.toISOString(),
       qrPayload: `${session.id.toUpperCase()}-${record.token}`,
     });
   },
@@ -185,6 +233,18 @@ router.post(
       return res.status(409).json({ error: "L'appel pour cette séance est déjà clôturé." });
     }
 
+    // 2 bis) RG-09 : scan accepté jusqu'à +15 min après l'ouverture de l'appel.
+    const rollCall = find("rollCalls", (item) => item.sessionId === session.id && item.date === today());
+    if (!rollCall) {
+      return res.status(409).json({ code: "ROLL_CALL_NOT_OPEN", error: "L'appel de cette séance n'est pas ouvert." });
+    }
+    if (clockNow().getTime() > new Date(rollCall.openedAt).getTime() + SCAN_WINDOW_MINUTES * 60_000) {
+      return res.status(409).json({
+        code: "SCAN_WINDOW_CLOSED",
+        error: `Scan refusé (RG-09) : la fenêtre de ${SCAN_WINDOW_MINUTES} min après l'ouverture de l'appel est dépassée.`,
+      });
+    }
+
     // 3) Droit d'assister à la séance : même promotion et même groupe.
     if (!req.user.group || !req.user.promo) {
       return res.status(403).json({
@@ -215,11 +275,11 @@ router.post(
       record.records?.[req.user.id] === "present" ||
       record.records?.[req.user.matricule] === "present";
     if (alreadyPresent) {
-      return res.json({
-        ok: true,
+      // RG-10 : un seul scan par étudiant et par séance.
+      return res.status(409).json({
+        code: "ALREADY_SCANNED",
         alreadyRecorded: true,
-        session,
-        message: `Votre présence est déjà enregistrée pour ${session.module} (${session.type} · ${session.group}).`,
+        error: `Second scan refusé (RG-10) : votre présence est déjà enregistrée pour ${session.module} (${session.type} · ${session.group}).`,
       });
     }
     const records = { ...(record.records ?? {}) };
@@ -394,38 +454,16 @@ router.post(
       }),
     );
 
-    const alerts = [];
-    absentStudents.forEach((student) => {
-      const moduleAlerts = evaluateModuleAlert(student.matricule);
-      moduleAlerts.forEach((alert) => {
-        const title = `Seuil d'absence franchi (${alert.module})`;
-        const message = `${student.name} a atteint ${alert.count} absences non justifiées en ${alert.module} (${alert.rate}% du volume horaire).`;
-        const already = find(
-          "notifications",
-          (item) =>
-            item.title === title &&
-            item.targetMatricule === student.matricule &&
-            item.message === message,
-        );
-        if (!already) {
-          createNotification({
-            targetRoles: ["A1", "N1"],
-            targetMatricule: student.matricule,
-            targetTab: "absences",
-            targetId: student.matricule,
-            title,
-            message,
-          });
-          alerts.push({ ...alert, studentMatricule: student.matricule });
-        }
-      });
-    });
+    // RG-12 : préavis au seuil, alerte au-delà — seulement pour la matière de cette séance.
+    const notices = absentStudents.flatMap((student) => evaluateThreshold(student, session.module));
+    const alerts = notices.filter((item) => item.kind === "alerte");
+    const warnings = notices.filter((item) => item.kind === "preavis");
 
     recordAudit({
       req,
       action: "ATTENDANCE_CLOSE",
       target: session.id,
-      detail: `Appel clôturé — ${absentStudents.length} absence(s), ${createdAbsences.length} enregistrement(s), ${alerts.length} alerte(s).`,
+      detail: `Appel clôturé — ${absentStudents.length} absence(s), ${createdAbsences.length} enregistrement(s), ${warnings.length} préavis, ${alerts.length} alerte(s).`,
     });
 
     res.json({
@@ -434,6 +472,7 @@ router.post(
       createdAbsences: createdAbsences.length,
       absences: createdAbsences,
       alerts,
+      warnings,
       attendance: { sessionId: session.id, date: day, records, closedAt: new Date().toISOString() },
     });
   },
@@ -502,7 +541,9 @@ router.get("/absences/stats/:matricule", requireAuth, requireRole(...ALL_ROLES),
       unjustified,
       justified,
       rate,
-      overThreshold: unjustified >= threshold || rate >= 20,
+      // RG-12 : préavis au seuil, alerte au-delà.
+      atThreshold: unjustified === threshold,
+      overThreshold: unjustified > threshold,
     };
   });
   res.json({ threshold, stats });
@@ -603,6 +644,7 @@ router.post(
         reviewReason: reason,
       },
     });
+    if (decision === "accept") rearmThreshold(absence.studentMatricule, absence.module);
     createNotification({
       targetRoles: ["A1"],
       targetMatricule: absence.studentMatricule,

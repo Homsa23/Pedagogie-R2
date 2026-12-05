@@ -222,6 +222,29 @@ export const PATTERNS = [
   /* ---------------- Rattrapage lié à la séance manquée (modèles) ---------------- */
   ["— séance manquée du {}", "— missed session of {0}", "— الحصة الفائتة بتاريخ {0}"],
   ["Aucune salle n'est libre le {} à {}. Proposez un autre créneau.", "No room is free on {0} at {1}. Please propose another slot.", "لا توجد قاعة شاغرة يوم {0} على الساعة {1}. يرجى اقتراح توقيت آخر."],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+  ["Séance du {} annulée — absence de l'enseignant", "Session of {0} cancelled — teacher absent", "حصة {0} ملغاة — غياب الأستاذ"],
+  ["Préavis : seuil d'absences atteint ({})", "Warning: absence threshold reached ({0})", "إنذار: بلوغ عتبة الغيابات ({0})"],
+  ["Seuil d'absences dépassé ({})", "Absence threshold exceeded ({0})", "تجاوز عتبة الغيابات ({0})"],
+  ["Vous avez {} absences non justifiées en {}, soit le maximum autorisé ({}). Une absence de plus déclenchera une alerte au chef de département.", "You have {0} unjustified absences in {1}, the maximum allowed ({2}). One more absence will alert the head of department.", "لديك {0} غيابات غير مبررة في {1}، وهو الحد الأقصى المسموح ({2}). غياب إضافي واحد سيُنبّه رئيس القسم."],
+  ["{} a {} absences non justifiées en {} (seuil : {}).", "{0} has {1} unjustified absences in {2} (threshold: {3}).", "لدى {0} {1} غيابات غير مبررة في {2} (العتبة: {3})."],
+  ["Second scan refusé (RG-10) : votre présence est déjà enregistrée pour {} ({}).", "Second scan refused (RG-10): your attendance is already recorded for {0} ({1}).", "رُفض المسح الثاني (RG-10): حضورك مسجل مسبقًا في {0} ({1})."],
+  ["Second scan refusé (RG-10) : votre présence est déjà enregistrée pour {}.", "Second scan refused (RG-10): your attendance is already recorded for {0}.", "رُفض المسح الثاني (RG-10): حضورك مسجل مسبقًا في {0}."],
+  ["Fenêtre de scan terminée (RG-09 : {} min après l'ouverture de l'appel). Corrigez manuellement puis clôturez l'appel.", "Scan window over (RG-09: {0} min after the roll call opened). Correct manually, then close the roll call.", "انتهت مهلة المسح (RG-09: {0} دقيقة بعد فتح المناداة). صحّح يدويًا ثم أغلق المناداة."],
+  ["Type de salle inadapté (RG-07) : un {} exige {} ; {} est de type {}.", "Unsuitable room type (RG-07): a {0} requires {1}; {2} is of type {3}.", "نوع القاعة غير مناسب (RG-07): حصة {0} تتطلب {1}؛ {2} من نوع {3}."],
+  ["Capacité insuffisante (RG-07) : {} compte {} places pour {} étudiants ({}).", "Insufficient capacity (RG-07): {0} has {1} seats for {2} students ({3}).", "سعة غير كافية (RG-07): {0} بها {1} مقعدًا لـ {2} طالبًا ({3})."],
+  ["Conflit enseignant (RG-04) : {} assure déjà {} le {} à {}.", "Teacher conflict (RG-04): {0} already teaches {1} on {2} at {3}.", "تعارض أستاذ (RG-04): {0} يدرّس مسبقًا {1} يوم {2} على الساعة {3}."],
+  ["Conflit salle (RG-05) : {} est déjà occupée par {} le {} à {}.", "Room conflict (RG-05): {0} is already used by {1} on {2} at {3}.", "تعارض قاعة (RG-05): {0} مشغولة مسبقًا بـ {1} يوم {2} على الساعة {3}."],
+  ["Conflit groupe (RG-06) : {} a déjà {} le {} à {}.", "Group conflict (RG-06): {0} already has {1} on {2} at {3}.", "تعارض فوج (RG-06): لدى {0} مسبقًا {1} يوم {2} على الساعة {3}."],
+  ["la section {} (un CM bloque tous ses groupes)", "section {0} (a lecture blocks all its groups)", "القسم {0} (المحاضرة تحجز كل أفواجه)"],
+  ["la section {}", "section {0}", "القسم {0}"],
+  ["Refus R13 (E-06) : {} est marquée « Maintenance » ({}).", "R13 refusal (E-06): {0} is marked “Maintenance” ({1}).", "رفض R13 (E-06): {0} في حالة «صيانة» ({1})."],
+  ["Publication impossible (E-05) : {} conflit(s) bloquant(s) à résoudre.", "Cannot publish (E-05): {0} blocking conflict(s) to resolve.", "تعذّر النشر (E-05): {0} تعارض(ات) مانعة يجب حلها."],
+  ["Publication impossible (E-05) : {} conflit(s) bloquant(s)", "Cannot publish (E-05): {0} blocking conflict(s)", "تعذّر النشر (E-05): {0} تعارض(ات) مانعة"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées (modèles) ---------------- */
+  ["Emploi du temps de la semaine du {} au {}", "Timetable for the week of {0} to {1}", "استعمال زمن أسبوع {0} إلى {1}"],
 ];
 
 export const PHRASES = [
@@ -1329,4 +1352,23 @@ export const PHRASES = [
   ["Choisissez une date un jour ouvré (dimanche → jeudi).", "Choose a working day (Sunday → Thursday).", "اختر يوم عمل (الأحد ← الخميس)."],
   ["Demande transmise au Chef de département (N1) — il vérifiera les salles disponibles ce jour-là sur ce créneau.", "Request sent to the Head of Department (N1) — they will check the rooms free on that day and slot.", "تم إرسال الطلب إلى رئيس القسم (N1) — سيتحقق من القاعات المتاحة في ذلك اليوم وفي هذا التوقيت."],
   ["Disponibilité R13 le", "R13 availability on", "توفر R13 يوم"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+  ["Annulée · enseignant absent", "Cancelled · teacher absent", "ملغاة · غياب الأستاذ"],
+  ["Seuil d'absences dépassé (P-06)", "Absence threshold exceeded (P-06)", "تجاوز عتبة الغيابات (P-06)"],
+  ["Préavis : seuil d'absences atteint (P-05)", "Warning: absence threshold reached (P-05)", "إنذار: بلوغ عتبة الغيابات (P-05)"],
+  ["Plus de", "More than", "أكثر من"],
+  [": une absence de plus alertera le chef de département.", ": one more absence will alert the head of department.", ": غياب إضافي واحد سيُنبّه رئيس القسم."],
+  ["Fenêtre de scan terminée (RG-09 : 15 min après l'ouverture de l'appel). Corrigez manuellement les présences puis clôturez l'appel.", "Scan window over (RG-09: 15 min after the roll call opened). Correct attendance manually, then close the roll call.", "انتهت مهلة المسح (RG-09: 15 دقيقة بعد فتح المناداة). صحّح الحضور يدويًا ثم أغلق المناداة."],
+  ["QR dynamique · Rotation 20 s", "Dynamic QR · 20 s rotation", "QR ديناميكي · تجديد كل 20 ثانية"],
+  ["Rotation 20 s", "20 s rotation", "تجديد كل 20 ثانية"],
+  ["Ouvrez la caméra et visez le QR code affiché par l'enseignant (renouvelé toutes les 20 s, scan possible jusqu'à 15 min après l'ouverture de l'appel). Un code expiré, un second scan ou une séance d'un autre groupe est automatiquement refusé.", "Open the camera and aim at the QR code shown by the teacher (renewed every 20 s, scannable up to 15 min after the roll call opens). An expired code, a second scan or another group's session is automatically refused.", "افتح الكاميرا ووجّهها نحو رمز QR الذي يعرضه الأستاذ (يتجدد كل 20 ثانية، ويمكن مسحه حتى 15 دقيقة بعد فتح المناداة). يُرفض تلقائيًا كل رمز منتهي الصلاحية أو مسح ثانٍ أو حصة لفوج آخر."],
+  ["Scan refusé (RG-09) : la fenêtre de 15 min après l'ouverture de l'appel est dépassée.", "Scan refused (RG-09): the 15-min window after the roll call opened has passed.", "رُفض المسح (RG-09): انقضت مهلة 15 دقيقة بعد فتح المناداة."],
+  ["L'appel de cette séance n'est pas ouvert.", "The roll call for this session is not open.", "المناداة لهذه الحصة غير مفتوحة."],
+  ["un amphi", "a lecture hall", "مدرجًا"],
+  ["une salle de TD", "a tutorial room", "قاعة أعمال موجهة"],
+  ["une salle de TP ou un laboratoire", "a lab room or laboratory", "قاعة أعمال تطبيقية أو مخبرًا"],
+
+  /* ---------------- Règles CDC — QR, seuil, conflits, séances annulées ---------------- */
+
 ];

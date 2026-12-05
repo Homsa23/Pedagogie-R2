@@ -41,6 +41,8 @@ import {
   canAccessResource,
   useAppData,
 } from "./AppData";
+import { weekStart } from "./analytics";
+import { TEACHING_WEEK_RANGE, TEACHING_WEEK_START } from "./AppData";
 import {
   BottomTabBar,
   useNotificationNavigation,
@@ -154,7 +156,8 @@ function getAbsenceTone(count, threshold) {
       bar: "bg-brand",
     };
   }
-  if (count < threshold) {
+  // RG-12 : orange jusqu'au seuil (préavis), rouge au-delà (alerte).
+  if (count <= threshold) {
     return {
       pill: "bg-[#FEF3C7] text-[#92400E]",
       bar: "bg-amber-500",
@@ -178,24 +181,47 @@ function AbsenceBadge({ count, rate, threshold }) {
   );
 }
 
+/** AE-04 : absence d'enseignant (déclarée ou présumée, non levée) la semaine affichée. */
+function useCancellation(session) {
+  const { teacherAbsences } = useAppData();
+  return (teacherAbsences ?? []).find(
+    (item) =>
+      item.sessionId === session.id &&
+      item.status !== "levee" &&
+      item.date &&
+      weekStart(item.date) === TEACHING_WEEK_START,
+  );
+}
+
 function SessionCard({ session, isNext = false, statsByModule, threshold }) {
+  const cancelled = useCancellation(session);
   const styles = TYPE_STYLES[session.type] ?? FALLBACK_TYPE_STYLE;
   const stat = statsByModule.get(session.module);
   const absences = stat?.unjustified ?? 0;
   const rate = stat?.rate ?? 0;
-  const borderStyles = isNext
-    ? "border-brand border-s-brand"
-    : `border-slate-200 ${styles.accent}`;
+  const borderStyles = cancelled
+    ? "border-[#FECACA] border-s-[#DC2626]"
+    : isNext
+      ? "border-brand border-s-brand"
+      : `border-slate-200 ${styles.accent}`;
 
   return (
     <article
-      className={`flex min-h-[104px] flex-col rounded-lg border border-s-4 bg-white p-3 ${borderStyles}`}
+      className={`flex min-h-[104px] flex-col rounded-lg border border-s-4 p-3 ${cancelled ? "bg-[#FEF2F2]" : "bg-white"} ${borderStyles}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold leading-snug text-night">
+          <p className={`text-[13px] font-semibold leading-snug ${cancelled ? "text-slate-500 line-through" : "text-night"}`}>
             {session.module}
           </p>
+          {cancelled && (
+            <span
+              title={`Séance du ${cancelled.date} annulée — absence de l'enseignant`}
+              className="mt-1 inline-flex items-center rounded bg-[#FEE2E2] px-1.5 py-0.5 text-[9px] font-semibold text-[#991B1B]"
+            >
+              Annulée · enseignant absent
+            </span>
+          )}
           {session.status === "rattrapage" && (
             <span className="mt-1 inline-flex items-center rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[9px] font-semibold text-[#92400E]">
               Rattrapage
@@ -574,8 +600,9 @@ function StudentQrCheckIn({ student }) {
       </div>
 
       <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-        Ouvrez la caméra et visez le QR code affiché par l'enseignant (validité
-        60 s). Un code expiré, d'un appel clôturé ou d'un autre groupe est
+        Ouvrez la caméra et visez le QR code affiché par l'enseignant (renouvelé
+        toutes les 20 s, scan possible jusqu'à 15 min après l'ouverture de l'appel).
+        Un code expiré, un second scan ou une séance d'un autre groupe est
         automatiquement refusé.
       </p>
 
@@ -816,6 +843,7 @@ function HomeAbsencesCard({ studentMatricule, focusModule, onOpenJustificatifs }
   const focusStat =
     stats.find((item) => item.name === focusModule) ?? stats[0];
   const overThreshold = stats.filter((item) => item.overThreshold);
+  const atThreshold = stats.filter((item) => item.atThreshold);
   const studentExclusions = exclusions.filter(
     (item) => item.studentMatricule === studentMatricule,
   );
@@ -896,12 +924,29 @@ function HomeAbsencesCard({ studentMatricule, focusModule, onOpenJustificatifs }
           />
           <div>
             <p className="font-semibold">
-              Alerte dépassement de seuil (P-05)
+              Seuil d'absences dépassé (P-06)
             </p>
             <p className="mt-0.5">
-              Seuil ({absenceThreshold} abs.) atteint en{" "}
-              {overThreshold.map((item) => `${item.name} (${item.rate}%)`).join(", ")}.
+              Plus de {absenceThreshold} absences non justifiées en{" "}
+              {overThreshold.map((item) => `${item.name} (${item.unjustified})`).join(", ")}.
               Le département (N1) a été alerté.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {atThreshold.length > 0 && (
+        <div
+          role="status"
+          className="mt-4 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]"
+        >
+          <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} />
+          <div>
+            <p className="font-semibold">Préavis : seuil d'absences atteint (P-05)</p>
+            <p className="mt-0.5">
+              {absenceThreshold} absences non justifiées en{" "}
+              {atThreshold.map((item) => item.name).join(", ")} : une absence de plus
+              alertera le chef de département.
             </p>
           </div>
         </div>
@@ -1100,7 +1145,7 @@ function WeekSchedule({
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <table className="w-full table-fixed border-collapse">
             <caption className="sr-only">
-              Emploi du temps de la semaine du 06 au 10 décembre 2026
+              Emploi du temps de la semaine du {TEACHING_WEEK_RANGE}
             </caption>
             <colgroup>
               <col className="w-[100px]" />
@@ -1126,7 +1171,7 @@ function WeekSchedule({
                       {day.label}
                     </span>
                     <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
-                      {day.numeric} déc.
+                      {day.numeric} {day.monthShort}
                     </span>
                   </th>
                 ))}
@@ -1238,7 +1283,7 @@ function WeekSchedule({
                 {selectedDay.label}
               </h2>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                {selectedDay.numeric} décembre · {countLabel}
+                {selectedDay.numeric} {selectedDay.monthLong} · {countLabel}
               </p>
             </div>
           </div>
@@ -2431,7 +2476,7 @@ export default function Dashboard({ user, onLogout }) {
                 </h1>
                 <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
                   {view === "week"
-                    ? "Semaine du 06 au 10 décembre 2026 · Semestre 1."
+                    ? `Semaine du ${TEACHING_WEEK_RANGE} · Semestre 1.`
                     : "Vue d'ensemble du semestre 1 · 6 modules, 225 heures."}
                 </p>
               </div>

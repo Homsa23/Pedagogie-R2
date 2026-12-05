@@ -985,7 +985,7 @@ function LevelTimetableEditor({ level, onBack }) {
         <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-2.5">
             <p className="text-xs font-semibold text-night">
-              {selectedDayObj.label} {selectedDayObj.numeric} déc.
+              {selectedDayObj.label} {selectedDayObj.numeric} {selectedDayObj.monthShort}
             </p>
             <span className="text-[11px] text-slate-500">
               {daySessions.length} séance{daySessions.length > 1 ? "s" : ""}

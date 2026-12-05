@@ -3,10 +3,13 @@ import { find, insert, list, replaceCollection } from "./db.js";
 import { jwtSecret } from "./auth.js";
 
 /**
- * Durée de validité d'un QR de présence (M2). Doit rester alignée avec
- * QR_TTL_SECONDS côté frontend (Pedagogie-R2/src/AppData.jsx) : 60 s.
+ * Durée de validité d'un QR de présence (RG-10 : code renouvelé toutes les
+ * 20 s). Doit rester alignée avec QR_TTL_MS côté frontend (AppData.jsx).
  */
-export const QR_TTL_SECONDS = Number(process.env.QR_TTL_SECONDS || 60);
+export const QR_TTL_SECONDS = Number(process.env.QR_TTL_SECONDS || 20);
+
+/** RG-09 : fenêtre de scan de 15 min à partir de l'ouverture de l'appel. */
+export const SCAN_WINDOW_MINUTES = Number(process.env.SCAN_WINDOW_MINUTES || 15);
 
 function signature(sessionId, expiresAt, nonce) {
   return crypto
