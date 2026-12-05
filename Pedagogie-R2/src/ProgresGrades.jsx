@@ -282,6 +282,52 @@ const byModuleOrder = (a, b) =>
 /*  Étudiant (A1)                                                             */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Profil étudiant : résumé du relevé PROGRES (même source que l'onglet
+ * « Mes notes » — API, sinon copie hors ligne). Lecture seule.
+ */
+export function StudentProgresSummary({ user, onOpenGrades }) {
+  const { grades, loading } = useProgresGrades(user);
+  const rows = [...grades].sort(byModuleOrder);
+  const overall = overallForStudent(rows);
+
+  if (loading && rows.length === 0) {
+    return <p className="mt-3 text-xs text-slate-500">Chargement du relevé PROGRES…</p>;
+  }
+  if (rows.length === 0) {
+    return <p className="mt-3 text-xs text-slate-500">Aucune note publiée dans PROGRES pour le moment.</p>;
+  }
+  return (
+    <>
+      <ul className="mt-3 space-y-2 text-xs">
+        {rows.map((grade) => (
+          <li
+            key={grade.id ?? grade.module}
+            className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+          >
+            <span className="min-w-0 truncate font-medium text-night">{grade.module}</span>
+            <span className="flex shrink-0 items-center gap-2">
+              <StatutPill statut={grade.statut} />
+              <span className="font-mono font-semibold text-night">{formatNote(grade.moyenne)} / 20</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <span>
+          Moyenne générale : <span className="font-mono font-semibold text-night">{formatNote(overall.moyenne)} / 20</span>
+          {` · ${overall.credits} / ${overall.creditsMax} crédits`}
+        </span>
+        {onOpenGrades ? (
+          <button type="button" onClick={onOpenGrades} className="font-medium text-accent hover:underline">
+            Voir le relevé complet →
+          </button>
+        ) : null}
+      </p>
+    </>
+  );
+}
+
 export function StudentGradesView({ user }) {
   const { grades, source, loading, error, reload } = useProgresGrades(user);
   const rows = [...grades].sort(byModuleOrder);

@@ -215,6 +215,9 @@ export const PATTERNS = [
   ["Aucun appel ouvert pour {} ({}) à {}. Régularisez si vous étiez présent(e).", "No roll call opened for {0} ({1}) at {2}. Regularize if you were present.", "لم تُفتح أي مناداة لـ {0} ({1}) على {2}. قم بالتسوية إن كنت حاضرًا."],
   ["{} n'a pas ouvert l'appel de {} ({})", "{0} did not open the roll call for {1} ({2})", "{0} لم يفتح المناداة لـ {1} ({2})"],
   ["{} n'aura pas lieu : séance à rattraper.", "{0} will not take place: session to make up.", "{0} لن تُقام: حصة للتعويض."],
+
+  /* ---------------- Profil étudiant — résumé PROGRES (modèles) ---------------- */
+  ["{} / {} crédits", "{0} / {1} credits", "{0} / {1} أرصدة"],
 ];
 
 export const PHRASES = [
@@ -1307,4 +1310,9 @@ export const PHRASES = [
   ["Appel non ouvert 15 min après le début de la séance.", "Roll call not opened 15 min after the session started.", "لم تُفتح المناداة بعد 15 دقيقة من بداية الحصة."],
   ["Jury de soutenance à l'extérieur.", "External thesis defence jury.", "لجنة مناقشة خارجية."],
   ["Mission scientifique (colloque).", "Scientific mission (conference).", "مهمة علمية (ملتقى)."],
+
+  /* ---------------- Profil étudiant — résumé PROGRES ---------------- */
+  ["Chargement du relevé PROGRES…", "Loading PROGRES transcript…", "جارٍ تحميل كشف النقاط PROGRES…"],
+  ["Moyenne générale :", "Overall average:", "المعدل العام:"],
+  ["Voir le relevé complet →", "View full transcript →", "عرض الكشف الكامل ←"],
 ];

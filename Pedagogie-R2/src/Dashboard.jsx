@@ -56,7 +56,7 @@ import {
 } from "./PortalShared";
 import { api } from "./services/api";
 import { currentLocale } from "./i18n";
-import { StudentGradesView } from "./ProgresGrades";
+import { StudentGradesView, StudentProgresSummary } from "./ProgresGrades";
 import { ExamsSection } from "./ReportsPanels";
 
 const TABS = [
@@ -2198,7 +2198,7 @@ function StudentResources({ user, deepLinkId = "", onDeepLinkDone = () => {} }) 
   );
 }
 
-function StudentProfileTab({ user, onLogout }) {
+function StudentProfileTab({ user, onLogout, onOpenGrades }) {
   return (
     <>
       <div>
@@ -2263,16 +2263,7 @@ function StudentProfileTab({ user, onLogout }) {
             Les notes sont saisies exclusivement sur PROGRES. Aucune modification
             n'est possible dans R2.
           </p>
-          <ul className="mt-3 space-y-2 text-xs">
-            <li className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-              <span className="font-medium text-night">Algorithmique</span>
-              <span className="font-mono font-semibold text-night">14,50 / 20</span>
-            </li>
-            <li className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-              <span className="font-medium text-night">Bases de Données</span>
-              <span className="font-mono font-semibold text-night">15,25 / 20</span>
-            </li>
-          </ul>
+          <StudentProgresSummary user={user} onOpenGrades={onOpenGrades} />
           <a
             href="#ceil"
             onClick={(e) => e.preventDefault()}
@@ -2542,7 +2533,14 @@ export default function Dashboard({ user, onLogout }) {
         {activeTab === "notes" && <StudentGradesView user={student} />}
 
         {activeTab === "profil" && (
-          <StudentProfileTab user={student} onLogout={onLogout} />
+          <StudentProfileTab
+            user={student}
+            onLogout={onLogout}
+            onOpenGrades={() => {
+              setActiveTab("notes");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
         )}
       </main>
 
