@@ -1963,3 +1963,161 @@ describe("13. Données connectées : listes d'appel, EDT suggérés, étudiants 
     assert.deepEqual(l2Grades, ["Logique mathématique", "Structures de données", "Systèmes d'information"]);
   });
 });
+
+describe("14. Salles attribuées par le doyen, disponibilité en direct, grille horaire et Ramadan (C-02, RG-05, RG-02)", () => {
+  const notificationsOf = async (alias) => (await call("GET", "/api/notifications", { as: alias })).body;
+  const latestAudit = (action) => list("audit").find((entry) => entry.action === action);
+  const INFO = "Département Informatique";
+  const MATH = "Département Mathématiques";
+  const newRoom = { code: "Salle D-01", type: "TD", building: "Bloc D", capacity: 40, departments: [MATH], status: "available" };
+
+  test("POST /api/rooms : le doyen (N2) seul crée une salle ; doublon 409, saisie invalide 400", async () => {
+    for (const alias of ["n1", "teacher", "studentG1", "n3"]) {
+      assert.equal((await call("POST", "/api/rooms", { as: alias, body: newRoom })).status, 403, alias);
+    }
+    assert.equal((await call("POST", "/api/rooms", { as: "n2", body: { ...newRoom, type: "Cuisine" } })).status, 400);
+    assert.equal((await call("POST", "/api/rooms", { as: "n2", body: { ...newRoom, capacity: 0 } })).status, 400);
+    assert.equal((await call("POST", "/api/rooms", { as: "n2", body: { ...newRoom, departments: ["Département Inconnu"] } })).status, 400);
+    const created = await call("POST", "/api/rooms", { as: "n2", body: newRoom });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.body.departments, [MATH]);
+    assert.equal(created.body.shared, false);
+    assert.equal(latestAudit("ROOM_CREATE").target, "Salle D-01");
+    assert.equal((await call("POST", "/api/rooms", { as: "n2", body: { ...newRoom, code: "salle d-01" } })).status, 409);
+    assert.ok((await notificationsOf("n1math")).some((item) => item.title === "Nouvelle salle attribuée — Salle D-01"));
+    assert.ok(!(await notificationsOf("n1")).some((item) => item.title === "Nouvelle salle attribuée — Salle D-01"));
+  });
+
+  test("PATCH /api/rooms/:code/departments : salle partagée entre départements, chefs notifiés, audit RG-16", async () => {
+    for (const alias of ["n1", "n1math", "teacher", "studentG1"]) {
+      assert.equal((await call("PATCH", "/api/rooms/Salle%20D-01/departments", { as: alias, body: { departments: [INFO, MATH] } })).status, 403, alias);
+    }
+    assert.equal((await call("PATCH", "/api/rooms/Salle%20D-01/departments", { as: "n2", body: { departments: "tous" } })).status, 400);
+    assert.equal((await call("PATCH", "/api/rooms/Salle%20Z-99/departments", { as: "n2", body: { departments: [INFO] } })).status, 404);
+    const shared = await call("PATCH", "/api/rooms/Salle%20D-01/departments", { as: "n2", body: { departments: [INFO, MATH] } });
+    assert.equal(shared.status, 200);
+    assert.deepEqual(shared.body.departments, [INFO, MATH]);
+    assert.equal(shared.body.shared, true);
+    const audit = latestAudit("ROOM_ALLOCATION_UPDATE");
+    assert.equal(audit.actorRole, "N2");
+    assert.deepEqual(audit.meta.added, [INFO]);
+    assert.ok((await notificationsOf("n1")).some((item) => item.title === "Salle attribuée — Salle D-01" && item.targetTab === "salles"));
+    // Retrait : le département concerné est prévenu.
+    await call("PATCH", "/api/rooms/Salle%20D-01/departments", { as: "n2", body: { departments: [MATH] } });
+    assert.ok((await notificationsOf("n1")).some((item) => item.title === "Salle retirée — Salle D-01"));
+  });
+
+  test("GET /api/rooms : N1 ne voit que les salles de son département (avec partage) ; N2 / A2 tout le parc", async () => {
+    const math = (await call("GET", "/api/rooms", { as: "n1math" })).body;
+    assert.ok(math.every((room) => room.departments.includes(MATH)), "isolement strict");
+    assert.ok(!math.some((room) => room.code === "Salle B-04"), "salle réservée à l'Informatique invisible");
+    const amphi = math.find((room) => room.code === "Amphi A");
+    assert.equal(amphi.shared, true);
+    assert.deepEqual(amphi.departments, [INFO, MATH]);
+    const info = (await call("GET", "/api/rooms", { as: "n1" })).body;
+    assert.ok(info.some((room) => room.code === "Salle S-10" && room.status === "maintenance"));
+    assert.ok(!info.some((room) => room.code === "Salle D-01"));
+    const all = list("rooms").length;
+    for (const alias of ["n2", "n3", "teacher", "studentG1"]) {
+      assert.equal((await call("GET", "/api/rooms", { as: alias })).body.length, all, alias);
+    }
+  });
+
+  test("EDT / EMD : salle non attribuée → 403 ; salle partagée déjà prise par l'autre département → 409 RG-05", async () => {
+    const base = { promo: "Licence 3 Mathématiques", day: "jeudi", slot: "16:00", module: "Algèbre linéaire", type: "TD", group: "Groupe 1", teacher: "Dr. Karima Saidi" };
+    const refused = await call("POST", "/api/sessions", { as: "n1math", body: { ...base, room: "Salle B-04" } });
+    assert.equal(refused.status, 403);
+    assert.match(refused.body.error, /Salle non attribuée à votre département par le Doyen/);
+    const exam = await call("POST", "/api/exams", {
+      as: "n1math",
+      body: { module: "Algèbre linéaire", promo: "Licence 3 Mathématiques", date: "2027-01-19", slot: "08:00", room: "Labo C-07", proctors: ["Dr. Karima Saidi"] },
+    });
+    assert.equal(exam.status, 403);
+    // Conflit RG-05 évalué sur toute la faculté : séance d'Informatique dans une salle partagée.
+    const infoSession = list("sessions").find((item) => !item.date && item.promo === "Licence 3" && item.room === "Salle B-06");
+    const clash = await call("POST", "/api/sessions", { as: "n1math", body: { ...base, day: infoSession.day, slot: infoSession.slot, room: "Salle B-06" } });
+    assert.equal(clash.status, 409);
+    assert.match(clash.body.error, /Conflit salle \(RG-05\)/);
+    // Salle partagée libre : acceptée.
+    const ok = await call("POST", "/api/sessions", { as: "n1math", body: { ...base, room: "Salle D-01" } });
+    assert.equal(ok.status, 201);
+    assert.equal((await call("DELETE", `/api/sessions/${ok.body.id}`, { as: "n1math" })).status, 200);
+  });
+
+  test("GET /api/rooms/availability : occupée (par quel département), maintenance ou disponible", async () => {
+    const infoSession = list("sessions").find((item) => !item.date && item.promo === "Licence 3" && item.room === "Salle B-06");
+    const res = await call("GET", `/api/rooms/availability?day=${infoSession.day}&slot=${infoSession.slot}`, { as: "n1math" });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.every((room) => room.departments.includes(MATH)));
+    const b06 = res.body.find((room) => room.code === "Salle B-06");
+    assert.equal(b06.status, "occupied");
+    assert.equal(b06.occupiedBy.department, INFO);
+    assert.equal(b06.occupiedBy.module, infoSession.module);
+    const free = res.body.find((room) => room.code === "Salle D-01");
+    assert.equal(free.status, "available");
+    const editing = await call("GET", `/api/rooms/availability?day=${infoSession.day}&slot=${infoSession.slot}&exclude=${infoSession.id}`, { as: "n1" });
+    assert.equal(editing.body.find((room) => room.code === "Salle B-06").status, "available", "séance modifiée exclue");
+    assert.equal(editing.body.find((room) => room.code === "Salle S-10").status, "maintenance");
+    assert.equal((await call("GET", "/api/rooms/availability?day=vendredi&slot=08:00", { as: "n1" })).status, 400);
+    assert.equal((await call("GET", "/api/rooms/availability?day=lundi&slot=07:10", { as: "n1" })).status, 400);
+  });
+
+  test("P-00 grille horaire : 08:00–17:30 en 1h30 avec pause, Ramadan 1h15 sans pause, saisies invalides 400", async () => {
+    const initial = (await call("GET", "/api/settings", { as: "n1" })).body;
+    assert.equal(initial.timeGrid.mode, "normal");
+    assert.deepEqual(
+      initial.activeSlots.map((slot) => `${slot.start}-${slot.end}${slot.isBreak ? "P" : ""}`),
+      ["08:00-09:30", "09:30-11:00", "11:00-12:30", "12:30-13:00P", "13:00-14:30", "14:30-16:00", "16:00-17:30"],
+    );
+    const normal = await call("PUT", "/api/settings", {
+      as: "n1",
+      body: { timeGrid: { mode: "normal", dayStart: "08:00", dayEnd: "17:30", normalDurationMinutes: 90, lunchBreak: { enabled: true, start: "12:30", durationMinutes: 30 } } },
+    });
+    assert.equal(normal.status, 200);
+    assert.equal(normal.body.activeSlots.filter((slot) => slot.isBreak).length, 1);
+
+    const ramadan = await call("PUT", "/api/settings", { as: "n1", body: { timeGrid: { mode: "ramadan", ramadanDurationMinutes: 75 } } });
+    assert.equal(ramadan.status, 200);
+    assert.equal(ramadan.body.timeGrid.mode, "ramadan");
+    assert.equal(ramadan.body.activeSlots.filter((slot) => slot.isBreak).length, 0, "pas de pause déjeuner en Ramadan");
+    assert.deepEqual(
+      ramadan.body.activeSlots.map((slot) => `${slot.start}-${slot.end}`),
+      ["08:00-09:15", "09:15-10:30", "10:30-11:45", "11:45-13:00", "13:00-14:15", "14:15-15:30", "15:30-16:45"],
+    );
+    assert.match(latestAudit("SETTINGS_UPDATE").detail, /Ramadan 75 min/);
+    // Étudiants et enseignants du département reçoivent la grille Ramadan.
+    assert.equal((await call("GET", "/api/settings", { as: "studentG1" })).body.timeGrid.mode, "ramadan");
+    assert.equal((await call("GET", "/api/settings", { as: "n1math" })).body.timeGrid.mode, "normal", "grille propre à chaque département");
+
+    // Les heures de la grille Ramadan sont acceptées et ramenées à la position du créneau.
+    const ramadanOnly = await call("POST", "/api/sessions", {
+      as: "n1",
+      body: { promo: "Master 2", day: "jeudi", slot: "15:30", module: "Cloud Computing", type: "TD", group: "Groupe 1", room: "Salle B-04", teacher: "M. Sofiane Amrani" },
+    });
+    assert.equal(ramadanOnly.status, 201);
+    assert.equal(ramadanOnly.body.slot, "15:30");
+    const viaStart = await call("GET", "/api/rooms/availability?day=dimanche&slot=09:15", { as: "n1" });
+    const viaId = await call("GET", "/api/rooms/availability?day=dimanche&slot=09:30", { as: "n1" });
+    assert.equal(viaStart.status, 200);
+    assert.deepEqual(viaStart.body.map((room) => room.status), viaId.body.map((room) => room.status));
+    // Une grille plus courte qui laisserait des séances hors créneau est refusée.
+    assert.equal((await call("PUT", "/api/settings", { as: "n1", body: { timeGrid: { mode: "normal" } } })).status, 409, "séance de 15:30 hors grille normale");
+    await call("DELETE", `/api/sessions/${ramadanOnly.body.id}`, { as: "n1" });
+
+    for (const timeGrid of [
+      { dayStart: "18:00" },
+      { dayStart: "8h" },
+      { normalDurationMinutes: 20 },
+      { ramadanDurationMinutes: 200 },
+      { mode: "nuit" },
+      { mode: "normal", lunchBreak: { enabled: true, start: "07:00", durationMinutes: 30 } },
+    ]) {
+      assert.equal((await call("PUT", "/api/settings", { as: "n1", body: { timeGrid } })).status, 400, JSON.stringify(timeGrid));
+    }
+    assert.equal((await call("PUT", "/api/settings", { as: "n1", body: { timeGrid: { mode: "normal", dayEnd: "15:00" } } })).status, 409, "séances de 14:30 et 16:00 hors grille");
+    const restored = await call("PUT", "/api/settings", { as: "n1", body: { timeGrid: { mode: "normal" } } });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.activeSlots.length, 7);
+    assert.equal((await call("PUT", "/api/settings", { as: "teacher", body: { timeGrid: { mode: "ramadan" } } })).status, 403);
+  });
+});

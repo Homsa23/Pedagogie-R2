@@ -1,4 +1,6 @@
-import { OUT_OF_DEPARTMENT, ownsPromo, scopeByPromo } from "../scope.js";
+import { OUT_OF_DEPARTMENT, departmentOfPromo, ownsPromo, scopeByPromo } from "../scope.js";
+import { ROOM_NOT_ALLOCATED, canUseRoom, roomAvailability, roomDepartments, visibleRooms } from "../rooms.js";
+import { departmentSlots, resolveSlot } from "../settings.js";
 import express from "express";
 import {
   find,
@@ -18,7 +20,7 @@ import {
   teacherMatriculeByName,
   validateSessionCandidate,
 } from "../helpers.js";
-import { SLOT_IDS, dayOfIso, frShortDate } from "../analytics.js";
+import { WEEK_DAYS, allowedSlotIds, dayOfIso, frShortDate } from "../analytics.js";
 
 const router = express.Router();
 
@@ -62,6 +64,8 @@ function visibleSessions(user, query) {
   if (query.day) items = items.filter((item) => item.day === query.day);
   return items;
 }
+
+const SLOT_ERROR = "Créneau hors de la grille horaire du département (RG-02).";
 
 const LOCK_ERROR =
   "EDT publié et verrouillé (E-06). Toute modification doit passer par une demande de rattrapage ou être motivée (champ « reason », au moins 4 caractères).";
@@ -152,6 +156,10 @@ router.post("/sessions", requireAuth, requireRole("N1"), (req, res) => {
   ) {
     return res.status(400).json({ error: "Champs de séance incomplets." });
   }
+  const slotId = resolveSlot(departmentOfPromo(candidate.promo ?? "Licence 3"), candidate.slot);
+  if (!slotId) return res.status(400).json({ error: SLOT_ERROR });
+  candidate.slot = slotId;
+  if (!canUseRoom(req.user, candidate.room)) return res.status(403).json({ error: ROOM_NOT_ALLOCATED });
   const published = isLevelPublished(candidate.promo);
   const reason = changeReason(req);
   if (published && !reason) return res.status(409).json({ error: LOCK_ERROR });
@@ -190,6 +198,15 @@ router.put("/sessions/:id", requireAuth, requireRole("N1"), (req, res) => {
   const reason = changeReason(req);
   if (published && !reason) return res.status(409).json({ error: LOCK_ERROR });
   const { reason: _reason, id: _id, status: _status, ...patch } = req.body ?? {};
+  if (patch.slot !== undefined) {
+    const slotId = resolveSlot(departmentOfPromo(patch.promo ?? existing.promo), patch.slot);
+    if (!slotId) return res.status(400).json({ error: SLOT_ERROR });
+    patch.slot = slotId;
+  }
+  // Une salle déjà utilisée par la séance reste acceptée ; tout nouveau choix doit être attribué au département.
+  if (patch.room && patch.room !== existing.room && !canUseRoom(req.user, patch.room)) {
+    return res.status(403).json({ error: ROOM_NOT_ALLOCATED });
+  }
   const candidate = { ...existing, ...patch, id: existing.id };
   const check = validateSessionCandidate(
     candidate,
@@ -262,11 +279,20 @@ router.post("/sessions/bulk", requireAuth, requireRole("N1"), (req, res) => {
         "EDT publié et verrouillé (E-06). Toute modification doit passer par une demande de rattrapage.",
     });
   }
+  const levelDepartment = departmentOfPromo(level.name);
   const normalized = sessions.map((item) => ({
     ...item,
+    slot: resolveSlot(levelDepartment, item.slot) ?? item.slot,
     promo: levelName ?? level.name,
     status: "brouillon",
   }));
+  const offGrid = normalized.find((item) => !resolveSlot(levelDepartment, item.slot));
+  if (offGrid) return res.status(400).json({ error: `${SLOT_ERROR} (${offGrid.module} : ${offGrid.slot})` });
+  const previous = list("sessions");
+  const unallocated = normalized.find(
+    (item) => !canUseRoom(req.user, item.room) && !previous.some((old) => String(old.id) === String(item.id) && old.room === item.room),
+  );
+  if (unallocated) return res.status(403).json({ error: `${ROOM_NOT_ALLOCATED} (${unallocated.room})` });
   const others = list("sessions").filter(
     (item) => item.promo !== (levelName ?? level.name),
   );
@@ -430,13 +456,141 @@ router.post(
   },
 );
 
-router.get("/rooms", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
-  res.json(list("rooms"));
+const withDepartments = (room) => ({ ...room, departments: roomDepartments(room), shared: roomDepartments(room).length > 1 });
+
+router.get("/rooms", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+  res.json(visibleRooms(req.user).map(withDepartments));
 });
 
-router.patch("/rooms/:code", requireAuth, requireRole("N1"), (req, res) => {
+/** État en direct des salles sur (jour, créneau), conflits évalués sur toute la faculté (RG-05). */
+router.get("/rooms/availability", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
+  const day = String(req.query.day ?? "");
+  if (!WEEK_DAYS.includes(day)) return res.status(400).json({ error: "Jour invalide (dimanche au jeudi)." });
+  const department = req.user.role === "N1" ? req.user.department : departmentOfPromo(req.query.promo ?? req.user.promo ?? "Licence 3");
+  const slot = resolveSlot(department, req.query.slot);
+  if (!slot) return res.status(400).json({ error: SLOT_ERROR });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date ?? "")) ? String(req.query.date) : null;
+  res.json(
+    roomAvailability({
+      rooms: visibleRooms(req.user),
+      sessions: list("sessions"),
+      day,
+      slot,
+      date,
+      excludeId: req.query.exclude ? String(req.query.exclude) : null,
+    }),
+  );
+});
+
+const ROOM_TYPES = ["Amphi", "TD", "TP"];
+const ROOM_STATUSES = ["available", "maintenance"];
+
+/** Départements valides (référentiel) ; null si la liste est invalide. */
+function cleanDepartments(value) {
+  if (!Array.isArray(value)) return null;
+  const known = list("departments").map((item) => item.name);
+  const cleaned = [];
+  for (const raw of value) {
+    const match = known.find((name) => name === String(raw).trim());
+    if (!match) return null;
+    if (!cleaned.includes(match)) cleaned.push(match);
+  }
+  return cleaned;
+}
+
+/** C-02 : le doyen (N2) ajoute une salle au parc de la faculté. */
+router.post("/rooms", requireAuth, requireRole("N2"), (req, res) => {
+  const body = req.body ?? {};
+  const code = String(body.code ?? "").trim().replace(/\s+/g, " ");
+  const building = String(body.building ?? "").trim();
+  const capacity = Number(body.capacity);
+  const status = body.status ?? "available";
+  if (code.length < 2 || code.length > 40) return res.status(400).json({ error: "Code de salle requis (2 à 40 caractères)." });
+  if (!ROOM_TYPES.includes(body.type)) return res.status(400).json({ error: "Type de salle invalide (Amphi, TD ou TP)." });
+  if (!building || building.length > 40) return res.status(400).json({ error: "Bâtiment requis (40 caractères au plus)." });
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1000) return res.status(400).json({ error: "Capacité : entier entre 1 et 1000 places." });
+  if (!ROOM_STATUSES.includes(status)) return res.status(400).json({ error: "Statut invalide (available ou maintenance)." });
+  const departments = cleanDepartments(body.departments ?? []);
+  if (!departments) return res.status(400).json({ error: "Département inconnu dans l'attribution de la salle." });
+  if (find("rooms", (item) => item.code.toLowerCase() === code.toLowerCase())) {
+    return res.status(409).json({ error: `La salle ${code} existe déjà.` });
+  }
+  const room = insert("rooms", {
+    code,
+    type: body.type,
+    building,
+    capacity,
+    status,
+    note: status === "maintenance" ? "Maintenance R13 activée" : "",
+    departments,
+  });
+  departments.forEach((department) =>
+    createNotification({
+      targetRoles: ["N1"],
+      targetDepartment: department,
+      targetTab: "salles",
+      targetId: room.code,
+      title: `Nouvelle salle attribuée — ${room.code}`,
+      message: `Le Doyen a attribué ${room.code} (${room.type} · ${room.capacity} places · ${room.building}) à votre département${departments.length > 1 ? ` (partagée : ${departments.join(", ")})` : ""}.`,
+    }),
+  );
+  recordAudit({
+    req,
+    action: "ROOM_CREATE",
+    target: room.code,
+    detail: `Création de la salle ${room.code} (${room.type}, ${room.capacity} places, ${room.building}) — ${departments.join(", ") || "aucun département"}.`,
+    meta: { departments, status },
+  });
+  res.status(201).json(withDepartments(room));
+});
+
+/** C-02 / RG-05 : le doyen attribue une salle à un ou plusieurs départements (salle partagée). */
+router.patch("/rooms/:code/departments", requireAuth, requireRole("N2"), (req, res) => {
   const room = find("rooms", (item) => item.code === req.params.code);
   if (!room) return res.status(404).json({ error: "Salle introuvable." });
+  const departments = cleanDepartments(req.body?.departments);
+  if (!departments) return res.status(400).json({ error: "Liste de départements invalide." });
+  const before = roomDepartments(room);
+  const added = departments.filter((dep) => !before.includes(dep));
+  const removed = before.filter((dep) => !departments.includes(dep));
+  const updated = update("rooms", room.id, { departments });
+  added.forEach((department) =>
+    createNotification({
+      targetRoles: ["N1"],
+      targetDepartment: department,
+      targetTab: "salles",
+      targetId: room.code,
+      title: `Salle attribuée — ${room.code}`,
+      message: `Le Doyen a attribué ${room.code} à votre département${departments.length > 1 ? ` (partagée : ${departments.join(", ")})` : ""}.`,
+    }),
+  );
+  removed.forEach((department) =>
+    createNotification({
+      targetRoles: ["N1"],
+      targetDepartment: department,
+      targetTab: "salles",
+      targetId: room.code,
+      title: `Salle retirée — ${room.code}`,
+      message: `Le Doyen a retiré ${room.code} des salles de votre département. Les séances déjà programmées restent en place ; choisissez une autre salle pour les nouvelles séances.`,
+    }),
+  );
+  recordAudit({
+    req,
+    action: "ROOM_ALLOCATION_UPDATE",
+    target: room.code,
+    detail: `Attribution de ${room.code} : ${before.join(", ") || "aucun"} → ${departments.join(", ") || "aucun"}.`,
+    meta: { before, after: departments, added, removed },
+  });
+  res.json(withDepartments(updated));
+});
+
+router.patch("/rooms/:code", requireAuth, requireRole("N1", "N2"), (req, res) => {
+  const room = find("rooms", (item) => item.code === req.params.code);
+  if (!room) return res.status(404).json({ error: "Salle introuvable." });
+  if (!canUseRoom(req.user, room.code)) return res.status(403).json({ error: ROOM_NOT_ALLOCATED });
+  if (req.body?.status !== undefined && !ROOM_STATUSES.includes(req.body.status)) {
+    return res.status(400).json({ error: "Statut invalide (available ou maintenance)." });
+  }
   const nextStatus =
     req.body?.status ??
     (room.status === "maintenance" ? "available" : "maintenance");
@@ -453,7 +607,7 @@ router.patch("/rooms/:code", requireAuth, requireRole("N1"), (req, res) => {
     target: room.code,
     detail: `Salle ${room.code} passée en ${nextStatus}.`,
   });
-  res.json(updated);
+  res.json(withDepartments(updated));
 });
 
 router.get("/modules", requireAuth, requireRole(...ALL_ROLES), (_req, res) => {
@@ -478,7 +632,7 @@ function validateExam(candidate, exams) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate.date) || ["vendredi", "samedi"].includes(dayOfIso(candidate.date))) {
     return "Date d'examen invalide (dimanche au jeudi).";
   }
-  if (!SLOT_IDS.includes(candidate.slot)) return "Créneau d'examen invalide.";
+  if (!allowedSlotIds(departmentSlots(departmentOfPromo(candidate.promo))).includes(candidate.slot)) return "Créneau d'examen invalide.";
   if (!find("modules", (item) => item.name === candidate.module)) return "Module inconnu.";
   const room = find("rooms", (item) => item.code === candidate.room);
   if (!room) return "Salle introuvable dans le référentiel R13.";
@@ -564,6 +718,8 @@ router.get("/exams", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
 router.post("/exams", requireAuth, requireRole("N1"), (req, res) => {
   const candidate = normalizeExam(req.body ?? {});
   if (!ownsPromo(req.user, candidate.promo)) return res.status(403).json({ error: OUT_OF_DEPARTMENT });
+  candidate.slot = resolveSlot(departmentOfPromo(candidate.promo), candidate.slot) ?? candidate.slot;
+  if (candidate.room && !canUseRoom(req.user, candidate.room)) return res.status(403).json({ error: ROOM_NOT_ALLOCATED });
   const error = validateExam(candidate, list("examSessions"));
   if (error) return res.status(error.startsWith("Conflit") || error.startsWith("Refus") ? 409 : 400).json({ error });
   const exam = insert("examSessions", {
@@ -585,6 +741,8 @@ router.put("/exams/:id", requireAuth, requireRole("N1"), (req, res) => {
     return res.status(409).json({ error: "Planning EMD publié : motif obligatoire (au moins 4 caractères) pour toute modification." });
   }
   const candidate = { ...normalizeExam(req.body ?? {}, existing), id: existing.id };
+  candidate.slot = resolveSlot(departmentOfPromo(candidate.promo), candidate.slot) ?? candidate.slot;
+  if (candidate.room !== existing.room && !canUseRoom(req.user, candidate.room)) return res.status(403).json({ error: ROOM_NOT_ALLOCATED });
   const error = validateExam(candidate, list("examSessions"));
   if (error) return res.status(error.startsWith("Conflit") || error.startsWith("Refus") ? 409 : 400).json({ error });
   const updated = update("examSessions", existing.id, { ...candidate, updatedAtIso: new Date().toISOString() });

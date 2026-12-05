@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Building2,
@@ -32,6 +32,8 @@ import {
   SLOT_INDEX,
   TEACHERS,
   TIME_SLOTS,
+  roomDepartmentsOf,
+  timeGridSummary,
   dayLabel,
   slotRangeLabel,
   useAppData,
@@ -55,7 +57,7 @@ import { DepartmentGradesView } from "./ProgresGrades";
 import AuditJournal from "./AuditJournal";
 import { WishReviewSection } from "./WishesPanels";
 import { ExamsSection, PilotageView } from "./ReportsPanels";
-import { frShortDate } from "./analytics";
+import { DEFAULT_TIME_GRID, frShortDate, generateTimeSlots, normalizeTimeGrid, validateTimeGrid } from "./analytics";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
@@ -161,8 +163,8 @@ function LevelSelectionView({ levels, sessions, edtLevelStatus, onSelect }) {
             Emploi du temps — Département
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-            Sélectionnez un niveau pour préparer, vérifier et publier son emploi
-            du temps. Dimanche au Jeudi, 08:00 – 17:30 (pause 12:30 – 13:00).
+            {"Sélectionnez un niveau pour préparer, vérifier et publier son emploi du temps."}{" "}
+            {timeGridSummary()}
           </p>
         </div>
 
@@ -286,7 +288,7 @@ function SessionEditorModal({
   onSave,
   onDelete,
 }) {
-  const { rooms } = useAppData();
+  const { rooms, sessions, fetchRoomAvailability } = useAppData();
   const isEdit = editor.mode === "edit";
   const base = editor.session ?? {};
   const moduleOptions =
@@ -311,15 +313,57 @@ function SessionEditorModal({
       "Salle B-04",
   );
   const [error, setError] = useState(null);
+  const [day, setDay] = useState(base.day ?? editor.day ?? DAYS[0].id);
+  const [slot, setSlot] = useState(base.slot ?? editor.slot ?? "08:00");
+  const [availability, setAvailability] = useState(null);
+  const slotOptions = TIME_SLOTS.filter((item) => !item.isBreak);
 
-  const day = base.day ?? editor.day ?? DAYS[0].id;
-  const slot = base.slot ?? editor.slot ?? "08:00";
-  const maintenanceRoom = rooms.find(
-    (item) => item.code === room && item.status === "maintenance",
-  );
+  // Disponibilité en direct de chaque salle sur (jour, créneau), réévaluée à chaque changement.
+  useEffect(() => {
+    let alive = true;
+    const others = sessions.filter((item) => item.promo !== level.name);
+    fetchRoomAvailability({ day, slot, excludeId: base.id ?? null, localSessions: [...others, ...draftSessions] }).then((list) => {
+      if (!alive) return;
+      // Le serveur ignore les brouillons non enregistrés du niveau : on les réapplique.
+      const draftOccupant = (code) =>
+        draftSessions.find((item) => item.id !== base.id && item.day === day && item.slot === slot && item.room === code) ?? null;
+      setAvailability(
+        list.map((item) => {
+          if (item.status === "maintenance") return item;
+          const fromServerSameLevel = item.status === "occupied" && item.occupiedBy?.promo === level.name;
+          const draft = draftOccupant(item.code);
+          if (draft) {
+            return { ...item, status: "occupied", occupiedBy: { module: draft.module, promo: draft.promo ?? level.name, teacher: draft.teacher, group: draft.group } };
+          }
+          return fromServerSameLevel ? { ...item, status: "available", occupiedBy: null } : item;
+        }),
+      );
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, slot, draftSessions, sessions.length]);
+
+  const roomList = availability ?? rooms.map((item) => ({ ...item, status: item.status === "maintenance" ? "maintenance" : "available" }));
+  const selectedRoom = roomList.find((item) => item.code === room) ?? null;
+  const roomStatusLabel = (item) =>
+    item.status === "maintenance"
+      ? "Maintenance R13"
+      : item.status === "occupied"
+        ? `Occupée (${item.occupiedBy?.module ?? "—"} · ${item.occupiedBy?.promo ?? "—"})`
+        : "Disponible";
+  const sharedWith = (item) => (item?.departments ?? []).filter((dep) => dep !== level.department);
 
   function handleSubmit(event) {
     event.preventDefault();
+    // RG-05 sur toute la faculté : une salle partagée prise par un autre département bloque tout de suite.
+    if (selectedRoom?.status === "occupied" && selectedRoom.occupiedBy?.promo !== level.name) {
+      setError(
+        `Conflit salle (RG-05) : ${room} est déjà occupée par ${selectedRoom.occupiedBy.module} (${[selectedRoom.occupiedBy.promo, selectedRoom.occupiedBy.teacher].filter(Boolean).join(" · ")}) sur ce créneau.`,
+      );
+      return;
+    }
 
     const candidate = {
       ...base,
@@ -368,7 +412,7 @@ function SessionEditorModal({
               {isEdit ? "Modifier la séance" : "Ajouter une séance"}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              {dayLabel(day)} · {slotRangeLabel(slot)}
+              {`${dayLabel(day)} · ${slotRangeLabel(slot)}`}
             </p>
           </div>
           <button
@@ -383,6 +427,30 @@ function SessionEditorModal({
 
         <form onSubmit={handleSubmit} className="mt-4">
           <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="modal-day" className={labelClasses}>
+                Jour
+              </label>
+              <select id="modal-day" value={day} onChange={(event) => setDay(event.target.value)} className={inputClasses}>
+                {DAYS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="modal-slot" className={labelClasses}>
+                Créneau
+              </label>
+              <select id="modal-slot" value={slot} onChange={(event) => setSlot(event.target.value)} className={inputClasses}>
+                {slotOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {`${item.start} – ${item.end}`}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="sm:col-span-2">
               <label htmlFor="modal-module" className={labelClasses}>
                 Module
@@ -465,19 +533,30 @@ function SessionEditorModal({
                 onChange={(event) => setRoom(event.target.value)}
                 className={inputClasses}
               >
-                {rooms.map((item) => (
+                {roomList.map((item) => (
                   <option key={item.code} value={item.code}>
-                    {item.code} ({item.type} · {item.capacity} pl.)
-                    {item.status === "maintenance" ? " — MAINTENANCE" : ""}
+                    {`${item.code} (${item.type} · ${item.capacity} pl.) — ${roomStatusLabel(item)}`}
                   </option>
                 ))}
               </select>
-              {maintenanceRoom && (
-                <p className="mt-1 text-[10px] font-medium text-[#991B1B]">
-                  Salle bloquée par R13 — maintenance en cours.
-                </p>
-              )}
             </div>
+            {selectedRoom && (
+              <div className="sm:col-span-2" role="status" aria-live="polite">
+                {selectedRoom.status === "maintenance" ? (
+                  <Notice tone="error">Salle en maintenance R13</Notice>
+                ) : selectedRoom.status === "occupied" ? (
+                  <Notice tone="error">
+                    {`Salle occupée sur ce créneau par ${selectedRoom.occupiedBy?.module ?? "—"} (${[selectedRoom.occupiedBy?.promo, selectedRoom.occupiedBy?.teacher].filter(Boolean).join(" · ")})`}
+                  </Notice>
+                ) : (
+                  <Notice tone="success">
+                    {sharedWith(selectedRoom).length > 0
+                      ? `Salle disponible sur ce créneau · Partagée avec ${sharedWith(selectedRoom).join(", ")}`
+                      : "Salle disponible sur ce créneau"}
+                  </Notice>
+                )}
+              </div>
+            )}
           </div>
 
           {error && (
@@ -686,7 +765,7 @@ function LevelTimetableEditor({ level, onBack }) {
               Emploi du temps — {level.name} ({levelCode(level.name)})
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-              Dimanche au Jeudi, 08:00 – 17:30 (pause 12:30 – 13:00).{" "}
+              {timeGridSummary()}{" "}
               {draftSessions.length} séance
               {draftSessions.length > 1 ? "s" : ""} planifiée
               {draftSessions.length > 1 ? "s" : ""} · {level.groups.length}{" "}
@@ -1297,6 +1376,187 @@ function DepartmentSettingsPanel() {
   );
 }
 
+/* RG-02 : grille horaire des séances et horaire Ramadan (P-00). */
+function TimeGridSettings() {
+  const { deptSettings, updateDeptSettings } = useAppData();
+  const stored = normalizeTimeGrid(deptSettings.timeGrid ?? DEFAULT_TIME_GRID);
+  const storedKey = JSON.stringify(stored);
+  const [grid, setGrid] = useState(stored);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  // Réinitialise le formulaire seulement si la grille enregistrée change réellement.
+  useEffect(() => {
+    setGrid(JSON.parse(storedKey));
+  }, [storedKey]);
+
+  const ramadan = grid.mode === "ramadan";
+  const draft = {
+    ...grid,
+    normalDurationMinutes: Number(grid.normalDurationMinutes),
+    ramadanDurationMinutes: Number(grid.ramadanDurationMinutes),
+    lunchBreak: { ...grid.lunchBreak, durationMinutes: Number(grid.lunchBreak.durationMinutes) },
+  };
+  const invalid = validateTimeGrid(draft);
+  const preview = invalid ? [] : generateTimeSlots(draft);
+  const teaching = preview.filter((slot) => !slot.isBreak).length;
+  const dirty = JSON.stringify(draft) !== storedKey;
+  const set = (patch) => setGrid((current) => ({ ...current, ...patch }));
+  const setLunch = (patch) => setGrid((current) => ({ ...current, lunchBreak: { ...current.lunchBreak, ...patch } }));
+
+  async function handleSave(event) {
+    event.preventDefault();
+    if (invalid) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await updateDeptSettings({ timeGrid: draft });
+    setSaving(false);
+    setFeedback(
+      res.ok
+        ? {
+            tone: "success",
+            text: ramadan
+              ? "Horaire Ramadan appliqué : l'EDT de tout le département suit la nouvelle grille."
+              : "Grille horaire enregistrée : l'EDT de tout le département suit la nouvelle grille.",
+          }
+        : { tone: "error", text: res.error },
+    );
+  }
+
+  const modeButton = (value, title, hint) => (
+    <button
+      type="button"
+      aria-pressed={grid.mode === value}
+      onClick={() => set({ mode: value })}
+      className={`flex-1 rounded-md px-3 py-2 text-start transition-colors ${
+        grid.mode === value ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-50"
+      }`}
+    >
+      <span className="block text-xs font-semibold">{title}</span>
+      <span className={`block text-[10px] ${grid.mode === value ? "text-white/90" : "text-slate-500"}`}>{hint}</span>
+    </button>
+  );
+
+  return (
+    <form onSubmit={handleSave} aria-labelledby="timegrid-title" className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div>
+        <h2 id="timegrid-title" className="text-base font-semibold text-night">
+          Grille horaire des séances & Horaire Ramadan (RG-02)
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Les séances gardent leur place dans la journée : changer la durée ou passer en horaire Ramadan met à jour les heures de tout l'EDT du département (étudiants, enseignants, chef).
+        </p>
+      </div>
+
+      <div role="group" aria-label="Mode d'horaire" className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1 sm:flex-row">
+        {modeButton("normal", "Horaire Normal", "1h30 par défaut + pause déjeuner")}
+        {modeButton("ramadan", "Horaire Ramadan", "1h15 · sans pause déjeuner")}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+          <label htmlFor="tg-start" className={labelClasses}>
+            Heure de début
+          </label>
+          <input id="tg-start" type="time" value={grid.dayStart} onChange={(e) => set({ dayStart: e.target.value })} className={inputClasses} />
+        </div>
+        <div>
+          <label htmlFor="tg-end" className={labelClasses}>
+            Heure de fin
+          </label>
+          <input id="tg-end" type="time" value={grid.dayEnd} onChange={(e) => set({ dayEnd: e.target.value })} className={inputClasses} />
+        </div>
+        <div>
+          <label htmlFor="tg-duration" className={labelClasses}>
+            Durée des séances (minutes)
+          </label>
+          <input
+            id="tg-duration"
+            type="number"
+            min={45}
+            max={ramadan ? 120 : 180}
+            step={5}
+            value={ramadan ? grid.ramadanDurationMinutes : grid.normalDurationMinutes}
+            onChange={(e) => set(ramadan ? { ramadanDurationMinutes: e.target.value } : { normalDurationMinutes: e.target.value })}
+            className={inputClasses}
+          />
+        </div>
+      </div>
+
+      {ramadan ? (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Sans pause déjeuner en mode Ramadan</p>
+      ) : (
+        <fieldset className="rounded-lg border border-slate-200 p-3">
+          <legend className="px-1 text-xs font-semibold text-night">Pause déjeuner</legend>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+            <input type="checkbox" checked={grid.lunchBreak.enabled} onChange={(e) => setLunch({ enabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-focus" />
+            Activer la pause déjeuner
+          </label>
+          {grid.lunchBreak.enabled && (
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="tg-lunch-start" className={labelClasses}>
+                  Début de la pause
+                </label>
+                <input id="tg-lunch-start" type="time" value={grid.lunchBreak.start} onChange={(e) => setLunch({ start: e.target.value })} className={inputClasses} />
+              </div>
+              <div>
+                <label htmlFor="tg-lunch-duration" className={labelClasses}>
+                  Durée de la pause (minutes)
+                </label>
+                <input
+                  id="tg-lunch-duration"
+                  type="number"
+                  min={10}
+                  max={120}
+                  step={5}
+                  value={grid.lunchBreak.durationMinutes}
+                  onChange={(e) => setLunch({ durationMinutes: e.target.value })}
+                  className={inputClasses}
+                />
+              </div>
+            </div>
+          )}
+        </fieldset>
+      )}
+
+      <div>
+        <p className="text-xs font-semibold text-night">{`Aperçu de la grille (${teaching} séance(s) par jour)`}</p>
+        {invalid ? (
+          <div className="mt-2">
+            <Notice tone="error">{invalid}</Notice>
+          </div>
+        ) : (
+          <ol className="mt-2 flex flex-wrap gap-1.5">
+            {preview.map((slot) => (
+              <li
+                key={`${slot.id}-${slot.start}`}
+                className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
+                  slot.isBreak ? "border-slate-200 bg-slate-100 text-slate-600" : "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]"
+                }`}
+              >
+                {slot.isBreak ? `${slot.start} – ${slot.end} · Pause` : `${slot.start} – ${slot.end}`}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {feedback && <Notice tone={feedback.tone}>{feedback.text}</Notice>}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+        <p className="text-[11px] text-slate-500">
+          {stored.mode === "ramadan" ? "Grille active : Horaire Ramadan" : "Grille active : Horaire Normal"}
+        </p>
+        <button type="submit" disabled={saving || Boolean(invalid) || !dirty} className={primaryButtonClasses}>
+          <Save aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+          Enregistrer la grille horaire
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function DepartmentSallesTab() {
   const {
     rooms,
@@ -1361,7 +1621,7 @@ function DepartmentSallesTab() {
                 : "text-slate-600 hover:bg-slate-50"
             }`}
           >
-            Salles (Mock R13)
+            Salles
           </button>
           <button
             type="button"
@@ -1389,20 +1649,23 @@ function DepartmentSallesTab() {
       </div>
 
       {subTab === "parametres" ? (
-        <DepartmentSettingsPanel />
+        <>
+          <DepartmentSettingsPanel />
+          <TimeGridSettings />
+        </>
       ) : subTab === "salles" ? (
         <section aria-labelledby="r13-list-title" className="mt-6">
           <h2 id="r13-list-title" className="text-base font-semibold text-night">
-            Parc de salles R13 ({rooms.length})
+            {`Salles attribuées par le Doyen (${rooms.length})`}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Basculez le statut d'une salle pour simuler la vérification R13 lors
-            de l'ajout d'une séance dans l'EDT.
+            Seules les salles attribuées à votre département par le Doyen peuvent être programmées. Une salle partagée est aussi utilisée par d'autres départements : les conflits sont contrôlés sur toute la faculté (RG-05).
           </p>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rooms.map((room) => {
               const isMaint = room.status === "maintenance";
+              const roomDeps = roomDepartmentsOf(room);
               return (
                 <article
                   key={room.code}
@@ -1424,9 +1687,16 @@ function DepartmentSallesTab() {
                           : "bg-[#DCFCE7] text-[#166534]"
                       }`}
                     >
-                      {isMaint ? "Maintenance" : "Disponible"}
+                      {isMaint ? "Maintenance R13" : "Disponible"}
                     </span>
                   </div>
+                  {roomDeps.length > 1 && (
+                    <p className="mt-2">
+                      <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
+                        {`Partagée (${roomDeps.map((dep) => dep.replace(/^Département (d')?/, "")).join(", ")})`}
+                      </span>
+                    </p>
+                  )}
 
                   {room.note && isMaint && (
                     <p className="mt-2 text-[11px] text-[#991B1B]">{room.note}</p>

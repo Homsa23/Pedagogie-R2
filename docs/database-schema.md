@@ -368,6 +368,16 @@ erDiagram
     `WEEKLY_REPORT_FORWARD_DEAN`.
   - Le N1 ne peut plus générer ni s'envoyer de rapport (`/send` → 403). Le jeudi ≥ 17:30, le
     planificateur envoie seulement un rappel unique aux enseignants qui n'ont pas envoyé le leur.
+- **`rooms`** : `departments: string[]` = départements autorisés à programmer la salle, fixés
+  par le doyen (`POST /api/rooms`, `PATCH /api/rooms/:code/departments`, audits `ROOM_CREATE` /
+  `ROOM_ALLOCATION_UPDATE`). Plusieurs départements = salle partagée. Un N1 ne voit et ne
+  programme que les salles de son département (403 sinon) ; le conflit de salle RG-05 reste
+  contrôlé sur toutes les séances de la faculté (`GET /api/rooms/availability`).
+- **`meta` `settings::<Département>` → `timeGrid`** (RG-02) : `mode` normal | ramadan,
+  `dayStart`/`dayEnd` (08:00 → 17:30), `normalDurationMinutes` (90), `lunchBreak`
+  (12:30, 30 min, ignorée en Ramadan), `ramadanDurationMinutes` (75). Les séances gardent
+  l'identifiant de leur position (`08:00` = 1re séance…) ; la grille active ne change que les
+  heures affichées. Une grille trop courte pour les séances existantes est refusée (409).
 - **`examSessions`** (EMD) : refus 409 en cas de conflit de salle, de surveillant ou de
   section (même promo, groupe identique ou « Tous les groupes ») sur le même créneau, et
   pour une salle en maintenance (R13). Une fois publié, toute modification exige un motif

@@ -284,6 +284,15 @@ export const api = {
   },
   rooms: {
     list: () => request("/api/rooms"),
+    availability: ({ day, slot, exclude, date } = {}) => {
+      const params = new URLSearchParams({ day, slot });
+      if (exclude) params.set("exclude", exclude);
+      if (date) params.set("date", date);
+      return request(`/api/rooms/availability?${params}`);
+    },
+    create: (room) => request("/api/rooms", { method: "POST", body: room }),
+    setDepartments: (code, departments) =>
+      request(`/api/rooms/${encodeURIComponent(code)}/departments`, { method: "PATCH", body: { departments } }),
     toggle: (code, status) =>
       request(`/api/rooms/${encodeURIComponent(code)}`, {
         method: "PATCH",

@@ -584,3 +584,128 @@ export function teachingWeekRange(value = new Date()) {
   if (first.monthLong !== last.monthLong) return `${first.numeric} ${first.monthLong} au ${tail}`;
   return `${first.numeric} au ${tail}`;
 }
+
+/* ---------------- Grille horaire des séances (RG-02, P-00) ---------------- */
+/*
+ * Une séance garde l'identifiant de sa POSITION dans la journée (1re séance
+ * « 08:00 », 2e « 09:30 »… = SLOT_IDS) : passer en horaire Ramadan ou changer
+ * la durée décale les heures affichées de tout l'EDT sans le reconstruire.
+ * Les positions au-delà de la 6e prennent leur heure de début pour identifiant.
+ */
+export const DEFAULT_TIME_GRID = {
+  mode: "normal",
+  dayStart: "08:00",
+  dayEnd: "17:30",
+  normalDurationMinutes: 90,
+  lunchBreak: { enabled: true, start: "12:30", durationMinutes: 30 },
+  ramadanDurationMinutes: 75,
+};
+export const TIME_GRID_LIMITS = { normal: [45, 180], ramadan: [45, 120], lunch: [10, 120] };
+
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export function timeToMinutes(value) {
+  const match = HHMM.exec(String(value ?? "").trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+export function minutesToTime(total) {
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Complète une grille partielle avec les valeurs par défaut (08:00 → 17:30, 1h30, pause 12:30). */
+export function normalizeTimeGrid(grid = {}) {
+  const source = grid && typeof grid === "object" ? grid : {};
+  return {
+    mode: source.mode === "ramadan" ? "ramadan" : "normal",
+    dayStart: source.dayStart ?? DEFAULT_TIME_GRID.dayStart,
+    dayEnd: source.dayEnd ?? DEFAULT_TIME_GRID.dayEnd,
+    normalDurationMinutes: Number(source.normalDurationMinutes ?? DEFAULT_TIME_GRID.normalDurationMinutes),
+    lunchBreak: {
+      enabled: source.lunchBreak?.enabled ?? DEFAULT_TIME_GRID.lunchBreak.enabled,
+      start: source.lunchBreak?.start ?? DEFAULT_TIME_GRID.lunchBreak.start,
+      durationMinutes: Number(source.lunchBreak?.durationMinutes ?? DEFAULT_TIME_GRID.lunchBreak.durationMinutes),
+    },
+    ramadanDurationMinutes: Number(source.ramadanDurationMinutes ?? DEFAULT_TIME_GRID.ramadanDurationMinutes),
+  };
+}
+
+/** Message d'erreur (français) si la grille est invalide, sinon null. */
+export function validateTimeGrid(input) {
+  const grid = normalizeTimeGrid(input);
+  if (input?.mode !== undefined && !["normal", "ramadan"].includes(input.mode)) return "Mode d'horaire invalide (normal ou ramadan).";
+  const start = timeToMinutes(grid.dayStart);
+  const end = timeToMinutes(grid.dayEnd);
+  if (start === null || end === null) return "Heures de début et de fin au format HH:MM.";
+  if (start >= end) return "L'heure de début doit précéder l'heure de fin.";
+  const inRange = (value, [min, max]) => Number.isInteger(value) && value >= min && value <= max;
+  if (!inRange(grid.normalDurationMinutes, TIME_GRID_LIMITS.normal)) {
+    return `Durée des séances (horaire normal) : entier entre ${TIME_GRID_LIMITS.normal[0]} et ${TIME_GRID_LIMITS.normal[1]} minutes.`;
+  }
+  if (!inRange(grid.ramadanDurationMinutes, TIME_GRID_LIMITS.ramadan)) {
+    return `Durée des séances (horaire Ramadan) : entier entre ${TIME_GRID_LIMITS.ramadan[0]} et ${TIME_GRID_LIMITS.ramadan[1]} minutes.`;
+  }
+  if (typeof grid.lunchBreak.enabled !== "boolean") return "Pause déjeuner : « enabled » doit être un booléen.";
+  if (grid.mode === "normal" && grid.lunchBreak.enabled) {
+    const breakStart = timeToMinutes(grid.lunchBreak.start);
+    if (breakStart === null) return "Début de la pause déjeuner au format HH:MM.";
+    if (!inRange(grid.lunchBreak.durationMinutes, TIME_GRID_LIMITS.lunch)) {
+      return `Durée de la pause déjeuner : entier entre ${TIME_GRID_LIMITS.lunch[0]} et ${TIME_GRID_LIMITS.lunch[1]} minutes.`;
+    }
+    if (breakStart <= start || breakStart + grid.lunchBreak.durationMinutes >= end) {
+      return "La pause déjeuner doit se situer entre l'heure de début et l'heure de fin.";
+    }
+  }
+  if (generateTimeSlots(grid).filter((slot) => !slot.isBreak).length === 0) {
+    return "Aucune séance ne tient entre l'heure de début et l'heure de fin.";
+  }
+  return null;
+}
+
+/**
+ * Créneaux de la journée : [{ id, start, end, isBreak?, position? }].
+ * Normal : séances de `normalDurationMinutes` + pause déjeuner ; Ramadan :
+ * séances contiguës de `ramadanDurationMinutes`, jamais de pause.
+ */
+export function generateTimeSlots(input = DEFAULT_TIME_GRID) {
+  const grid = normalizeTimeGrid(input);
+  const start = timeToMinutes(grid.dayStart);
+  const end = timeToMinutes(grid.dayEnd);
+  const ramadan = grid.mode === "ramadan";
+  const duration = ramadan ? grid.ramadanDurationMinutes : grid.normalDurationMinutes;
+  if (start === null || end === null || start >= end || !Number.isInteger(duration) || duration <= 0) return [];
+  const breakStart = !ramadan && grid.lunchBreak.enabled ? timeToMinutes(grid.lunchBreak.start) : null;
+  const breakEnd = breakStart === null ? null : breakStart + grid.lunchBreak.durationMinutes;
+  const slots = [];
+  let cursor = start;
+  let breakDone = breakStart === null || breakStart <= start || breakEnd >= end;
+  let position = 0;
+  while (cursor < end && slots.length < 40) {
+    if (!breakDone && cursor + duration > breakStart) {
+      slots.push({ id: "pause", start: minutesToTime(breakStart), end: minutesToTime(breakEnd), isBreak: true });
+      cursor = Math.max(cursor, breakEnd);
+      breakDone = true;
+      continue;
+    }
+    if (cursor + duration > end) break;
+    const startLabel = minutesToTime(cursor);
+    const id = position < SLOT_IDS.length ? SLOT_IDS[position] : SLOT_IDS.includes(startLabel) ? `${startLabel}#${position + 1}` : startLabel;
+    slots.push({ id, start: startLabel, end: minutesToTime(cursor + duration), position });
+    position += 1;
+    cursor += duration;
+  }
+  return slots;
+}
+
+/** Identifiants de séance acceptés : grille active + positions historiques (SLOT_IDS). */
+export function allowedSlotIds(slots) {
+  return [...new Set([...slots.filter((slot) => !slot.isBreak).map((slot) => slot.id), ...SLOT_IDS])];
+}
+
+/** Ramène un créneau saisi (identifiant ou heure de début de la grille active) à son identifiant. */
+export function canonicalSlotId(value, slots) {
+  const raw = String(value ?? "").trim();
+  const teaching = slots.filter((slot) => !slot.isBreak);
+  if (teaching.some((slot) => slot.id === raw)) return raw;
+  const byStart = teaching.find((slot) => slot.start === raw);
+  if (byStart) return byStart.id;
+  return SLOT_IDS.includes(raw) ? raw : null;
+}

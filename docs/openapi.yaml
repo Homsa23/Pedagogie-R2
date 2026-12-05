@@ -296,13 +296,69 @@ paths:
   /api/rooms:
     get:
       tags: [Emploi du temps (M1 / W1)]
-      summary: Référentiel des salles (R13)
+      summary: Référentiel des salles (R13) avec leurs départements
+      description: N1 ne reçoit que les salles attribuées à SON département (`departments` inclut le sien) ; `shared` signale une salle partagée. N2, N3, A1, A2 reçoivent tout le parc.
       responses:
-        "200": { description: Salles }
+        "200": { description: "Salles [{ code, type, building, capacity, status, departments, shared }]" }
+    post:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Créer une salle (doyen N2, C-02)
+      description: Notifie le N1 de chaque département attribué ; audit ROOM_CREATE.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, type, building, capacity]
+              properties:
+                code: { type: string, example: Salle D-01 }
+                type: { type: string, enum: [Amphi, TD, TP] }
+                building: { type: string }
+                capacity: { type: integer, minimum: 1, maximum: 1000 }
+                departments: { type: array, items: { type: string } }
+                status: { type: string, enum: [available, maintenance] }
+      responses:
+        "201": { description: Salle créée }
+        "400": { description: Saisie invalide ou département inconnu }
+        "403": { description: Rôle non N2 }
+        "409": { description: Code de salle déjà utilisé }
+  /api/rooms/availability:
+    get:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: État en direct des salles sur (jour, créneau), conflits évalués sur toute la faculté (RG-05)
+      description: "Salles visibles du profil (celles du département pour N1), chacune avec `status` = maintenance | occupied | available, `occupiedBy` { module, promo, department, teacher, group } et `roomStatus` (statut R13 de la salle)."
+      parameters:
+        - { in: query, name: day, required: true, schema: { type: string, enum: [dimanche, lundi, mardi, mercredi, jeudi] } }
+        - { in: query, name: slot, required: true, schema: { type: string, example: "09:30" }, description: "Identifiant du créneau ou heure de début de la grille active du département" }
+        - { in: query, name: exclude, schema: { type: string }, description: Séance modifiée à ignorer }
+        - { in: query, name: date, schema: { type: string, format: date }, description: Pour tenir compte des séances datées (rattrapages) }
+      responses:
+        "200": { description: Salles annotées }
+        "400": { description: Jour ou créneau invalide }
+  /api/rooms/{code}/departments:
+    patch:
+      tags: [Emploi du temps (M1 / W1)]
+      summary: Attribuer une salle à un ou plusieurs départements (doyen N2, RG-05)
+      description: Liste vide autorisée. Notifie les N1 des départements ajoutés et retirés ; audit ROOM_ALLOCATION_UPDATE (RG-16). Les séances déjà programmées restent en place.
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string, example: Amphi A } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [departments]
+              properties:
+                departments: { type: array, items: { type: string } }
+      responses:
+        "200": { description: Attribution mise à jour }
+        "400": { description: Liste invalide ou département inconnu }
+        "403": { description: Rôle non N2 }
+        "404": { description: Salle introuvable }
   /api/rooms/{code}:
     patch:
       tags: [Emploi du temps (M1 / W1)]
-      summary: Basculer la disponibilité d'une salle (N1)
+      summary: Basculer la disponibilité d'une salle (N1 pour les salles de son département, N2)
       parameters:
         - { in: path, name: code, required: true, schema: { type: string, example: Salle S-10 } }
       requestBody:
@@ -1009,11 +1065,11 @@ paths:
   /api/settings:
     get:
       tags: [Pédagogie (W3 / W4)]
-      summary: Paramètres du département (P-00 / RG-11 / RG-12 / RG-15)
+      summary: Paramètres du département (P-00 / RG-11 / RG-12 / RG-15 / RG-02)
       parameters:
         - { in: query, name: department, required: false, schema: { type: string } }
       responses:
-        "200": { description: Paramètres effectifs du département }
+        "200": { description: "Paramètres effectifs du département, dont timeGrid et activeSlots (grille horaire active)" }
         "403": { description: Accès refusé hors département (N1) }
     put:
       tags: [Pédagogie (W3 / W4)]
@@ -1030,9 +1086,25 @@ paths:
                 pondTP: { type: number }
                 referenceLoad: { type: number }
                 modules: { type: object, additionalProperties: { type: boolean } }
+                timeGrid:
+                  type: object
+                  description: "RG-02 : grille horaire. Normal = séances de normalDurationMinutes + pause déjeuner ; Ramadan = séances contiguës de ramadanDurationMinutes, sans pause. Les séances gardent leur position (identifiants 08:00, 09:30…), seules les heures changent."
+                  properties:
+                    mode: { type: string, enum: [normal, ramadan], default: normal }
+                    dayStart: { type: string, example: "08:00" }
+                    dayEnd: { type: string, example: "17:30" }
+                    normalDurationMinutes: { type: integer, minimum: 45, maximum: 180, default: 90 }
+                    ramadanDurationMinutes: { type: integer, minimum: 45, maximum: 120, default: 75 }
+                    lunchBreak:
+                      type: object
+                      properties:
+                        enabled: { type: boolean, default: true }
+                        start: { type: string, example: "12:30" }
+                        durationMinutes: { type: integer, minimum: 10, maximum: 120, default: 30 }
       responses:
-        "200": { description: Paramètres mis à jour et alertes recalculées }
-        "400": { description: Valeur invalide }
+        "200": { description: "Paramètres mis à jour et alertes recalculées ; inclut timeGrid et activeSlots [{ id, start, end, isBreak? }]" }
+        "400": { description: Valeur invalide (heures, durées, pause hors journée) }
+        "409": { description: Grille trop courte pour les séances déjà programmées }
         "403": { description: Réservé à N1 pour son propre département }
   /api/notifications:
     get:

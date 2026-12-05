@@ -38,6 +38,7 @@ import {
   SCAN_WINDOW_MS,
   SLOT_INDEX,
   TIME_SLOTS,
+  timeGridSummary,
   dayLabel,
   slotRangeLabel,
   useAppData,
@@ -1994,7 +1995,7 @@ function TeacherScheduleTab({ user, teacherSessions, view, onViewChange, onGoToW
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
             {view === "week"
-              ? "Vue hebdomadaire — Dimanche au jeudi, 08:00 – 17:30, pause 12:30 – 13:00."
+              ? `Vue hebdomadaire — ${timeGridSummary()}`
               : "Vue semestrielle — volume horaire et séances programmées par module."}
           </p>
         </div>

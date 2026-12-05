@@ -4,6 +4,7 @@ import { submitTeacherReport } from "./weeklyFlow.js";
 import { buildGrades, semesterOf } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
 import { ensureCdcKit, ensureStudentKit } from "./seedKit.js";
+import { DEFAULT_ROOM_DEPARTMENTS, INFO } from "./rooms.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Référentiel PUI — R2 (jeu de démonstration)                                */
@@ -605,6 +606,15 @@ export function ensureSeedExtensions() {
     if (seeded > 0) added.push(`${seeded} rapport(s) hebdomadaire(s) d'enseignant reçus par le chef de département`);
   }
 
+  // C-02 : salles créées avant l'attribution par le doyen → attribution par défaut
+  // (salles partagées Informatique / Mathématiques, les autres à l'Informatique).
+  const allDepartments = list("departments").map((item) => item.name);
+  const unassigned = list("rooms").filter((room) => !Array.isArray(room.departments));
+  unassigned.forEach((room) =>
+    update("rooms", room.id, { departments: DEFAULT_ROOM_DEPARTMENTS[room.code] ?? (allDepartments.length ? allDepartments : [INFO]) }),
+  );
+  if (unassigned.length > 0) added.push(`attribution par département de ${unassigned.length} salle(s)`);
+
   // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
   const threshold = find("meta", (item) => item.key === "absenceThreshold");
   if (threshold && Number(threshold.value) === 3 && !threshold.setBy) {
@@ -735,7 +745,7 @@ export function seedData() {
   replaceCollection("weeklyReports", []);
   replaceCollection("levels", LEVELS);
   replaceCollection("sessions", buildSessions());
-  replaceCollection("rooms", ROOMS);
+  replaceCollection("rooms", ROOMS.map((room) => ({ ...room, departments: DEFAULT_ROOM_DEPARTMENTS[room.code] ?? [INFO] })));
   replaceCollection("absences", buildAbsences());
   replaceCollection("announcements", [
     {

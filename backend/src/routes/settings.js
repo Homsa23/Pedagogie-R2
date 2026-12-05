@@ -4,6 +4,7 @@ import { ALL_ROLES, requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
 import { createNotification, sameDepartment } from "../helpers.js";
 import { OUT_OF_DEPARTMENT, departmentOfPromo } from "../scope.js";
+import { generateTimeSlots, normalizeTimeGrid, validateTimeGrid } from "../analytics.js";
 import {
   absenceCountsForThreshold,
   buildSettingsPayload,
@@ -223,6 +224,26 @@ router.put("/settings", requireAuth, requireRole("N1"), (req, res) => {
     }
   }
 
+  if (body.timeGrid !== undefined) {
+    if (typeof body.timeGrid !== "object" || body.timeGrid === null || Array.isArray(body.timeGrid)) {
+      return res.status(400).json({ error: "Format invalide pour la grille horaire (timeGrid)." });
+    }
+    const merged = normalizeTimeGrid({ ...getDepartmentSettings(department).timeGrid, ...body.timeGrid, lunchBreak: { ...getDepartmentSettings(department).timeGrid.lunchBreak, ...(body.timeGrid.lunchBreak ?? {}) } });
+    const invalid = validateTimeGrid({ ...merged, mode: body.timeGrid.mode ?? merged.mode });
+    if (invalid) return res.status(400).json({ error: invalid });
+    // Les séances existantes gardent leur position : la nouvelle grille doit toutes les contenir.
+    const ids = new Set(generateTimeSlots(merged).filter((slot) => !slot.isBreak).map((slot) => slot.id));
+    const stranded = list("sessions").filter(
+      (item) => !item.date && sameDepartment(departmentOfPromo(item.promo), department) && !ids.has(item.slot),
+    );
+    if (stranded.length > 0) {
+      return res.status(409).json({
+        error: `Grille trop courte : ${stranded.length} séance(s) de l'EDT occupent un créneau absent de cette grille (ex. ${stranded[0].module}, ${stranded[0].day}). Augmentez l'heure de fin ou réduisez la durée des séances.`,
+      });
+    }
+    next.timeGrid = merged;
+  }
+
   const before = buildSettingsPayload(department);
   moduleChanges.forEach(({ mod, countsAbsences }) => {
     update("modules", mod.id, { countsAbsences });
@@ -234,7 +255,7 @@ router.put("/settings", requireAuth, requireRole("N1"), (req, res) => {
     req,
     action: "SETTINGS_UPDATE",
     target: department,
-    detail: `Paramètres P-00 mis à jour (${department}) : seuil=${after.absenceThreshold}, CM=${after.countCmAbsences ? "oui" : "non"}, pondTD=${after.pondTD}, pondTP=${after.pondTP}, réf=${after.referenceLoad}h.`,
+    detail: `Paramètres P-00 mis à jour (${department}) : seuil=${after.absenceThreshold}, CM=${after.countCmAbsences ? "oui" : "non"}, pondTD=${after.pondTD}, pondTP=${after.pondTP}, réf=${after.referenceLoad}h, grille=${after.timeGrid.mode === "ramadan" ? `Ramadan ${after.timeGrid.ramadanDurationMinutes} min` : `normale ${after.timeGrid.normalDurationMinutes} min`} (${after.timeGrid.dayStart}–${after.timeGrid.dayEnd}).`,
     meta: {
       before: {
         absenceThreshold: before.absenceThreshold,
@@ -242,6 +263,7 @@ router.put("/settings", requireAuth, requireRole("N1"), (req, res) => {
         pondTD: before.pondTD,
         pondTP: before.pondTP,
         referenceLoad: before.referenceLoad,
+        timeGrid: before.timeGrid,
       },
       after: {
         absenceThreshold: after.absenceThreshold,
@@ -249,6 +271,7 @@ router.put("/settings", requireAuth, requireRole("N1"), (req, res) => {
         pondTD: after.pondTD,
         pondTP: after.pondTP,
         referenceLoad: after.referenceLoad,
+        timeGrid: after.timeGrid,
       },
       reconciled,
     },

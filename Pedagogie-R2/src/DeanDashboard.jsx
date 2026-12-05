@@ -8,12 +8,13 @@ import {
   FileCheck2,
   LogOut,
   Mail,
+  Plus,
   ShieldAlert,
   ShieldCheck,
   UserRound,
   XCircle,
 } from "lucide-react";
-import { useAppData } from "./AppData";
+import { roomDepartmentsOf, useAppData } from "./AppData";
 import {
   PortalLayout,
   useNotificationNavigation,
@@ -21,6 +22,7 @@ import {
   PortalHeader,
   inputClasses,
   labelClasses,
+  primaryButtonClasses,
   secondaryButtonClasses,
 } from "./PortalShared";
 import { api } from "./services/api";
@@ -32,9 +34,186 @@ import { SupervisionAnalytics } from "./ReportsPanels";
 const DEAN_TABS = [
   { id: "exclusions", label: "Exclusions", icon: ShieldAlert },
   { id: "supervision", label: "Supervision", icon: Eye },
+  { id: "salles", label: "Salles & Attribution", shortLabel: "Salles", icon: Building2 },
   { id: "messages", label: "Messages", icon: Mail },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
+
+/* C-02 / RG-05 : le doyen gère le parc de salles et leur attribution aux départements. */
+const shortDepartment = (name) => name.replace(/^Département (d')?/, "");
+const EMPTY_ROOM = { code: "", type: "TD", building: "", capacity: 40, status: "available", departments: [] };
+
+function DeanRoomsTab() {
+  const { rooms, academicLevels, createRoom, setRoomDepartments } = useAppData();
+  const departments = [
+    ...new Set([
+      "Département Informatique",
+      "Département Mathématiques",
+      ...academicLevels.map((lvl) => lvl.department).filter(Boolean),
+      ...rooms.flatMap((room) => roomDepartmentsOf(room)),
+    ]),
+  ];
+  const [form, setForm] = useState(EMPTY_ROOM);
+  const [busy, setBusy] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+
+  async function handleCreate(event) {
+    event.preventDefault();
+    setBusy("create");
+    const res = await createRoom({ ...form, capacity: Number(form.capacity) });
+    setBusy(null);
+    if (!res.ok) {
+      setFeedback({ tone: "error", text: res.error });
+      return;
+    }
+    setFeedback({ tone: "success", text: `Salle ${res.data.code} ajoutée — chefs de département notifiés.` });
+    setForm(EMPTY_ROOM);
+  }
+
+  async function toggleDepartment(room, department) {
+    const current = roomDepartmentsOf(room);
+    const next = current.includes(department) ? current.filter((dep) => dep !== department) : [...current, department];
+    setBusy(room.code);
+    const res = await setRoomDepartments(room.code, next);
+    setBusy(null);
+    setFeedback(
+      res.ok
+        ? { tone: "success", text: `Attribution de ${room.code} mise à jour — chefs de département notifiés.` }
+        : { tone: "error", text: res.error },
+    );
+  }
+
+  const toggleFormDepartment = (department) =>
+    setForm((current) => ({
+      ...current,
+      departments: current.departments.includes(department)
+        ? current.departments.filter((dep) => dep !== department)
+        : [...current.departments, department],
+    }));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Parc de salles R13 · C-02</p>
+        <h1 className="mt-1.5 text-[1.4rem] font-semibold tracking-[-0.02em] text-night sm:text-[1.65rem]">Salles & Attribution</h1>
+        <p className="mt-1 text-xs text-slate-500">
+          Ajoutez des salles et choisissez les départements qui peuvent les programmer. Une salle cochée pour plusieurs départements est partagée : les conflits restent contrôlés sur toute la faculté (RG-05).
+        </p>
+      </div>
+
+      {feedback && <Notice tone={feedback.tone}>{feedback.text}</Notice>}
+
+      <form onSubmit={handleCreate} aria-labelledby="dean-room-form-title" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 id="dean-room-form-title" className="text-sm font-semibold text-night">
+          Ajouter une salle
+        </h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <label htmlFor="room-code" className={labelClasses}>
+              Code
+            </label>
+            <input id="room-code" required maxLength={40} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Salle D-01" className={inputClasses} />
+          </div>
+          <div>
+            <label htmlFor="room-type" className={labelClasses}>
+              Type
+            </label>
+            <select id="room-type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className={inputClasses}>
+              <option value="Amphi">Amphi</option>
+              <option value="TD">TD</option>
+              <option value="TP">TP</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="room-building" className={labelClasses}>
+              Bâtiment
+            </label>
+            <input id="room-building" required maxLength={40} value={form.building} onChange={(e) => setForm({ ...form, building: e.target.value })} placeholder="Bloc D" className={inputClasses} />
+          </div>
+          <div>
+            <label htmlFor="room-capacity" className={labelClasses}>
+              Capacité (places)
+            </label>
+            <input id="room-capacity" type="number" min={1} max={1000} required value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} className={inputClasses} />
+          </div>
+          <div>
+            <label htmlFor="room-status" className={labelClasses}>
+              Statut initial
+            </label>
+            <select id="room-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className={inputClasses}>
+              <option value="available">Disponible</option>
+              <option value="maintenance">Maintenance R13</option>
+            </select>
+          </div>
+        </div>
+        <fieldset className="mt-4">
+          <legend className={labelClasses}>Départements autorisés</legend>
+          <div className="mt-1 flex flex-wrap gap-3">
+            {departments.map((department) => (
+              <label key={department} className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.departments.includes(department)}
+                  onChange={() => toggleFormDepartment(department)}
+                  className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-focus"
+                />
+                {shortDepartment(department)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <button type="submit" disabled={busy === "create"} className={`${primaryButtonClasses} mt-4`}>
+          <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+          Ajouter la salle
+        </button>
+      </form>
+
+      <section aria-labelledby="dean-rooms-title">
+        <h2 id="dean-rooms-title" className="text-base font-semibold text-night">
+          {`Parc de salles (${rooms.length})`}
+        </h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {rooms.map((room) => {
+            const assigned = roomDepartmentsOf(room);
+            const isMaint = room.status === "maintenance";
+            return (
+              <article key={room.code} className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-night">{room.code}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{`${room.type} · ${room.capacity} places · ${room.building}`}</p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${isMaint ? "bg-[#FEE2E2] text-[#991B1B]" : "bg-[#DCFCE7] text-[#166534]"}`}>
+                    {isMaint ? "Maintenance R13" : "Disponible"}
+                  </span>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  {assigned.length === 0 ? "Aucun département" : assigned.length > 1 ? `Partagée (${assigned.map(shortDepartment).join(", ")})` : shortDepartment(assigned[0])}
+                </p>
+                <fieldset className="mt-3 border-t border-slate-200 pt-3" disabled={busy === room.code}>
+                  <legend className="sr-only">{`Départements autorisés pour ${room.code}`}</legend>
+                  <div className="flex flex-wrap gap-3">
+                    {departments.map((department) => (
+                      <label key={department} className="inline-flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={assigned.includes(department)}
+                          onChange={() => toggleDepartment(room, department)}
+                          className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-focus"
+                        />
+                        {shortDepartment(department)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
 
 function DeanInfoStrip({ user, pendingExclusions }) {
   return (
@@ -536,6 +715,7 @@ export default function DeanDashboard({ user, onLogout }) {
             <SupervisionAnalytics user={user} />
           </>
         )}
+        {activeTab === "salles" && <DeanRoomsTab />}
         {activeTab === "messages" && <MessagesTab user={user} />}
         {activeTab === "profil" && (
           <DeanProfileTab user={user} onLogout={onLogout} />

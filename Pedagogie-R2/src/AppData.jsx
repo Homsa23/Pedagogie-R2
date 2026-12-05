@@ -18,6 +18,9 @@ import {
   teachingWeekDays,
   teachingWeekRange,
   teachingWeekStart,
+  DEFAULT_TIME_GRID,
+  generateTimeSlots,
+  normalizeTimeGrid,
 } from "./analytics";
 import {
   WISH_MESSAGES,
@@ -65,6 +68,47 @@ export const TIME_SLOTS = [
 export const SLOT_INDEX = new Map(
   TIME_SLOTS.map((slot, index) => [slot.id, index]),
 );
+
+/**
+ * RG-02 : grille horaire active du département (horaire normal ou Ramadan).
+ * TIME_SLOTS et SLOT_INDEX sont mis à jour EN PLACE : toutes les vues (EDT
+ * étudiant, enseignant, chef) et slotRangeLabel() suivent la grille dès le
+ * rendu suivant. Les identifiants restent ceux des positions (« 08:00 » = 1re
+ * séance…), seules les heures affichées changent.
+ */
+let activeGridSignature = JSON.stringify(TIME_SLOTS);
+export function applyTimeGrid(slots) {
+  if (!Array.isArray(slots) || slots.filter((slot) => !slot.isBreak).length === 0) return false;
+  const next = slots.map(({ id, start, end, isBreak }) => (isBreak ? { id, start, end, isBreak: true } : { id, start, end }));
+  const signature = JSON.stringify(next);
+  if (signature === activeGridSignature) return false;
+  activeGridSignature = signature;
+  TIME_SLOTS.splice(0, TIME_SLOTS.length, ...next);
+  SLOT_INDEX.clear();
+  TIME_SLOTS.forEach((slot, index) => SLOT_INDEX.set(slot.id, index));
+  return true;
+}
+
+/** « Dimanche au jeudi, 08:00 – 17:30 (pause 12:30 – 13:00). » selon la grille active. */
+export function timeGridSummary() {
+  const teaching = TIME_SLOTS.filter((slot) => !slot.isBreak);
+  const pause = TIME_SLOTS.find((slot) => slot.isBreak);
+  const range = `${teaching[0]?.start ?? "08:00"} – ${teaching.at(-1)?.end ?? "17:30"}`;
+  return pause ? `Dimanche au jeudi, ${range} (pause ${pause.start} – ${pause.end}).` : `Dimanche au jeudi, ${range} (sans pause déjeuner).`;
+}
+
+/** Départements autorisés par défaut pour chaque salle (attribution du doyen, C-02). */
+export const DEFAULT_ROOM_DEPARTMENTS = {
+  "Amphi A": ["Département Informatique", "Département Mathématiques"],
+  "Amphi B": ["Département Informatique", "Département Mathématiques"],
+  "Salle A-05": ["Département Informatique", "Département Mathématiques"],
+  "Salle A-12": ["Département Informatique", "Département Mathématiques"],
+  "Salle B-06": ["Département Informatique", "Département Mathématiques"],
+  "Salle C-03": ["Département Informatique", "Département Mathématiques"],
+  "Labo C-05": ["Département Informatique", "Département Mathématiques"],
+};
+export const roomDepartmentsOf = (room) =>
+  Array.isArray(room?.departments) ? room.departments : DEFAULT_ROOM_DEPARTMENTS[room?.code] ?? ["Département Informatique"];
 
 export const PROMOS = ["Licence 3", "Licence 2", "Master 1"];
 export const GROUPS = ["Groupe 1", "Groupe 2", "Groupe 3"];
@@ -861,7 +905,7 @@ export function canAccessResource(resource, user) {
 
 export function AppDataProvider({ children }) {
   const [sessions, setSessions] = useState(INITIAL_SESSIONS);
-  const [rooms, setRooms] = useState(INITIAL_R13_ROOMS);
+  const [rooms, setRooms] = useState(() => INITIAL_R13_ROOMS.map((room) => ({ ...room, departments: roomDepartmentsOf(room) })));
   const [academicLevels, setAcademicLevels] = useState(INITIAL_ACADEMIC_LEVELS);
   const [edtStatus, setEdtStatus] = useState("brouillon");
   const [edtLevelStatus, setEdtLevelStatus] = useState(() =>
@@ -899,6 +943,7 @@ export function AppDataProvider({ children }) {
     pondTD: 0.75,
     pondTP: 0.5,
     referenceLoad: 9,
+    timeGrid: normalizeTimeGrid(DEFAULT_TIME_GRID),
     modules: MODULES.map((m) => ({
       id: m.id,
       code: m.code,
@@ -1010,7 +1055,8 @@ export function AppDataProvider({ children }) {
       try {
         const remoteSettings = await api.settings.get();
         if (active && remoteSettings?.absenceThreshold) {
-          setDeptSettings(remoteSettings);
+          // Mise à jour seulement si quelque chose a changé (évite de réinitialiser les formulaires P-00).
+          setDeptSettings((current) => (JSON.stringify(current) === JSON.stringify(remoteSettings) ? current : remoteSettings));
           setAbsenceThreshold(remoteSettings.absenceThreshold);
         }
       } catch {
@@ -1028,7 +1074,7 @@ export function AppDataProvider({ children }) {
         setMakeupRequests(INITIAL_MAKEUP_REQUESTS);
         setSessions(INITIAL_SESSIONS);
         setAcademicLevels(INITIAL_ACADEMIC_LEVELS);
-        setRooms(INITIAL_R13_ROOMS);
+        setRooms(INITIAL_R13_ROOMS.map((room) => ({ ...room, departments: roomDepartmentsOf(room) })));
         setAnnouncements(INITIAL_ANNOUNCEMENTS);
         setResources(INITIAL_RESOURCES);
         setExclusions(INITIAL_EXCLUSIONS);
@@ -2005,12 +2051,13 @@ export function AppDataProvider({ children }) {
     sync(() => api.resources.addVersion(id, null));
   }
 
-  function getRoomAvailabilityForSlot(day, slot, existingList = sessions, date = null) {
+  function getRoomAvailabilityForSlot(day, slot, existingList = sessions, date = null, excludeId = null) {
     const occupied = new Map();
     existingList.forEach((item) => {
+      if (excludeId && String(item.id) === String(excludeId)) return;
       // Une séance datée (rattrapage) n'occupe la salle que le jour prévu.
       if (date && item.date && item.date !== date) return;
-      if (item.day === day && item.slot === slot && item.room) {
+      if (item.day === day && item.slot === slot && item.room && !occupied.has(item.room)) {
         occupied.set(item.room, item);
       }
     });
@@ -2019,12 +2066,72 @@ export function AppDataProvider({ children }) {
       const conflictSession = occupied.get(room.code) ?? null;
       const isAvailableAtSlot =
         room.status === "available" && conflictSession === null;
+      const departments = roomDepartmentsOf(room);
       return {
         ...room,
+        departments,
+        shared: departments.length > 1,
         isAvailableAtSlot,
         conflictSession,
+        liveStatus: room.status === "maintenance" ? "maintenance" : conflictSession ? "occupied" : "available",
+        occupiedBy: conflictSession
+          ? {
+              module: conflictSession.module,
+              promo: conflictSession.promo,
+              group: conflictSession.group,
+              teacher: conflictSession.teacher,
+              type: conflictSession.type,
+              department: academicLevels.find((lvl) => lvl.name === conflictSession.promo)?.department ?? "Département Informatique",
+            }
+          : null,
       };
     });
+  }
+
+  /**
+   * État en direct des salles sur (jour, créneau) : en ligne, le serveur évalue
+   * les séances de TOUTE la faculté (salles partagées entre départements) ;
+   * hors ligne, calcul local sur l'EDT connu (brouillons du niveau inclus).
+   */
+  async function fetchRoomAvailability({ day, slot, excludeId = null, localSessions = sessions }) {
+    const local = () =>
+      getRoomAvailabilityForSlot(day, slot, localSessions, null, excludeId).map((room) => ({ ...room, status: room.liveStatus }));
+    const result = await online(() => api.rooms.availability({ day, slot, exclude: excludeId }));
+    if (!result.ok || !Array.isArray(result.data)) return local();
+    // Les brouillons non encore enregistrés du niveau occupent aussi la salle.
+    const drafts = getRoomAvailabilityForSlot(day, slot, localSessions, null, excludeId);
+    return result.data.map((room) => {
+      if (room.status !== "available") return room;
+      const draft = drafts.find((item) => item.code === room.code && item.liveStatus === "occupied");
+      return draft ? { ...room, status: "occupied", occupiedBy: draft.occupiedBy } : room;
+    });
+  }
+
+  /** C-02 : le doyen (N2) ajoute une salle au parc. */
+  async function createRoom(room) {
+    const code = String(room.code ?? "").trim();
+    if (code.length < 2) return { ok: false, error: "Code de salle requis (2 à 40 caractères)." };
+    const result = await online(() => api.rooms.create({ ...room, code }));
+    if (result.ok) {
+      setRooms((current) => [...current.filter((item) => item.code !== result.data.code), result.data]);
+      return result;
+    }
+    if (!result.offline) return result;
+    if (rooms.some((item) => item.code.toLowerCase() === code.toLowerCase())) {
+      return { ok: false, error: `La salle ${code} existe déjà.` };
+    }
+    const created = { ...room, code, capacity: Number(room.capacity), note: room.status === "maintenance" ? "Maintenance R13 activée" : "", shared: (room.departments ?? []).length > 1 };
+    setRooms((current) => [...current, created]);
+    return { ok: true, data: created };
+  }
+
+  /** C-02 / RG-05 : le doyen attribue une salle à un ou plusieurs départements. */
+  async function setRoomDepartments(code, departments) {
+    const result = await online(() => api.rooms.setDepartments(code, departments));
+    if (!result.ok && !result.offline) return result;
+    const data = result.ok ? result.data : { departments, shared: departments.length > 1 };
+    setRooms((current) => current.map((item) => (item.code === code ? { ...item, ...data } : item)));
+    return { ok: true, data };
   }
 
   function submitMakeupRequest({
@@ -3158,10 +3265,15 @@ export function AppDataProvider({ children }) {
               : mod,
         )
       : deptSettings.modules;
+    const timeGrid = patch.timeGrid
+      ? normalizeTimeGrid({ ...deptSettings.timeGrid, ...patch.timeGrid, lunchBreak: { ...(deptSettings.timeGrid?.lunchBreak ?? {}), ...(patch.timeGrid.lunchBreak ?? {}) } })
+      : deptSettings.timeGrid;
     const next = {
       ...deptSettings,
       ...patch,
       modules: nextModules,
+      timeGrid,
+      activeSlots: generateTimeSlots(timeGrid),
     };
     setDeptSettings(next);
     if (next.absenceThreshold) setAbsenceThreshold(Number(next.absenceThreshold));
@@ -3242,7 +3354,16 @@ export function AppDataProvider({ children }) {
       .sort((a, b) => b.count - a.count);
   })();
 
+  // RG-02 : la grille du département pilote TIME_SLOTS pour toute l'application.
+  const activeSlots = deptSettings.activeSlots?.length ? deptSettings.activeSlots : generateTimeSlots(deptSettings.timeGrid ?? DEFAULT_TIME_GRID);
+  applyTimeGrid(activeSlots);
+
   const value = {
+    activeSlots,
+    timeGrid: deptSettings.timeGrid ?? normalizeTimeGrid(DEFAULT_TIME_GRID),
+    fetchRoomAvailability,
+    createRoom,
+    setRoomDepartments,
     sessions: weekSessions,
     rooms,
     academicLevels,

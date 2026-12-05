@@ -1,6 +1,7 @@
 import { filter, find, insert, list, update } from "./db.js";
 import { sameDepartment } from "./helpers.js";
 import { DEFAULT_DEPARTMENT, departmentOfPromo } from "./scope.js";
+import { DEFAULT_TIME_GRID, allowedSlotIds, canonicalSlotId, generateTimeSlots, normalizeTimeGrid, validateTimeGrid } from "./analytics.js";
 
 /* -------------------------------------------------------------------------- */
 /*  Paramètres du département (P-00 / RG-11 / RG-12 / RG-15 / RG-18)          */
@@ -24,6 +25,7 @@ export const DEFAULT_DEPARTMENT_SETTINGS = {
   pondTP: 0.5,
   referenceLoad: DEFAULT_REFERENCE_LOAD,
   referenceLoads: { ...DEFAULT_REFERENCE_LOADS },
+  timeGrid: normalizeTimeGrid(DEFAULT_TIME_GRID),
 };
 
 const settingsKey = (department) =>
@@ -93,9 +95,22 @@ export function getDepartmentSettings(department = DEFAULT_DEPARTMENT) {
       ...DEFAULT_REFERENCE_LOADS,
       ...(stored?.referenceLoads ?? {}),
     },
+    timeGrid: stored?.timeGrid && !validateTimeGrid(stored.timeGrid) ? normalizeTimeGrid(stored.timeGrid) : normalizeTimeGrid(DEFAULT_TIME_GRID),
     updatedAt: stored?.updatedAt ?? null,
     updatedBy: stored?.updatedBy ?? null,
   };
+}
+
+/** RG-02 : créneaux actifs (grille normale ou Ramadan) d'un département. */
+export function departmentSlots(department = DEFAULT_DEPARTMENT) {
+  return generateTimeSlots(getDepartmentSettings(department).timeGrid);
+}
+
+/** Créneau saisi → identifiant de position, ou null s'il n'appartient pas à la grille. */
+export function resolveSlot(department, value) {
+  const slots = departmentSlots(department);
+  const id = canonicalSlotId(value, slots);
+  return id && allowedSlotIds(slots).includes(id) ? id : null;
 }
 
 /** Liste complète avec modules du département et leur indicateur RG-11. */
@@ -108,7 +123,7 @@ export function buildSettingsPayload(department = DEFAULT_DEPARTMENT) {
     promo: mod.promo,
     countsAbsences: mod.countsAbsences !== false,
   }));
-  return { ...settings, modules };
+  return { ...settings, modules, activeSlots: generateTimeSlots(settings.timeGrid) };
 }
 
 export function saveDepartmentSettings(department, nextValues, actorName = null) {
@@ -125,6 +140,7 @@ export function saveDepartmentSettings(department, nextValues, actorName = null)
     referenceLoads: nextValues.referenceLoads
       ? { ...current.referenceLoads, ...nextValues.referenceLoads }
       : current.referenceLoads,
+    timeGrid: nextValues.timeGrid ? normalizeTimeGrid(nextValues.timeGrid) : current.timeGrid,
     updatedAt: new Date().toISOString(),
     updatedBy: actorName ?? current.updatedBy ?? null,
   };
