@@ -2,7 +2,7 @@ import express from "express";
 import { filter, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
-import { frTimestamp } from "../helpers.js";
+import { frTimestamp, sameDepartment } from "../helpers.js";
 import { readIdempotencyKey, runIdempotent } from "../idempotency.js";
 
 const router = express.Router();
@@ -26,7 +26,7 @@ function teacherScope(user) {
 function departmentGroups(user) {
   return new Set(
     list("groups")
-      .filter((group) => group.department === user.department)
+      .filter((group) => sameDepartment(group.department, user.department))
       .map((group) => group.name),
   );
 }
@@ -44,7 +44,7 @@ function scopedGrades(user) {
       const groups = departmentGroups(user);
       return grades.filter(
         (item) =>
-          item.department === user.department &&
+          sameDepartment(item.department, user.department) &&
           (groups.size === 0 || groups.has(item.group)),
       );
     }

@@ -18,6 +18,8 @@ import {
 import { WISH_MESSAGES, hasValidWish } from "../wishLogic.js";
 import { teacherMatriculeByName } from "../helpers.js";
 import { settleMakeUp } from "./teacherAbsences.js";
+import { dayOfIso, frShortDate, localIsoDate, WEEK_DAYS } from "../analytics.js";
+import { now as clockNow } from "../clock.js";
 
 const router = express.Router();
 
@@ -92,16 +94,14 @@ router.get("/makeups", requireAuth, requireRole(...ALL_ROLES), (req, res) => {
   res.json(items);
 });
 
+/**
+ * Demande de rattrapage (W3.5 / AE-07) : pour une séance « à rattraper » de
+ * l'enseignant (absence confirmée ou présumée) ou, à défaut, pour l'un de ses
+ * propres enseignements. La date choisie fixe le jour ; N1 vérifie les salles
+ * libres ce jour-là et valide un créneau sans conflit.
+ */
 router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
   const body = req.body ?? {};
-  if (!body.module || !body.date || !body.slot || !body.group) {
-    return res
-      .status(400)
-      .json({ error: "Module, groupe, date et créneau requis." });
-  }
-  if (!find("modules", (item) => item.name === body.module)) {
-    return res.status(400).json({ error: "Module inconnu." });
-  }
   if (body.teacher && body.teacher !== req.user.name) {
     return res.status(403).json({
       error: "Accès refusé : un enseignant ne peut demander un rattrapage que pour lui-même.",
@@ -111,16 +111,57 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
   if (!hasValidWish(list("wishes"), req.user.matricule)) {
     return res.status(409).json({ error: WISH_MESSAGES.prerequisite, code: "WISH_REQUIRED" });
   }
+
+  let absence = null;
+  if (body.absenceId) {
+    absence = find("teacherAbsences", (item) => item.id === body.absenceId);
+    if (!absence) return res.status(404).json({ error: "Séance à rattraper introuvable." });
+    if (absence.teacherMatricule !== req.user.matricule && absence.teacherName !== req.user.name) {
+      return res.status(403).json({ error: "Cette séance à rattraper ne vous appartient pas." });
+    }
+    if (absence.status === "levee" || absence.makeUpStatus !== "a_rattraper") {
+      return res.status(409).json({ error: "Cette séance n'est plus à rattraper (absence levée ou déjà rattrapée)." });
+    }
+    if (find("makeups", (item) => item.absenceId === absence.id && item.status === "pending")) {
+      return res.status(409).json({ error: "Une demande de rattrapage est déjà en attente pour cette séance." });
+    }
+  }
+
+  const source = absence ?? body;
+  if (!source.module || !source.group || !body.date || !body.slot) {
+    return res.status(400).json({ error: "Module, groupe, date et créneau requis." });
+  }
+  if (!find("modules", (item) => item.name === source.module)) {
+    return res.status(400).json({ error: "Module inconnu." });
+  }
+  // Uniquement ses propres enseignements (module + groupe de son EDT).
+  if (
+    !absence &&
+    !find("sessions", (item) => item.teacher === req.user.name && item.module === source.module && item.group === source.group)
+  ) {
+    return res.status(403).json({ error: `Vous n'enseignez pas ${source.module} au ${source.group} : rattrapage impossible.` });
+  }
+  const date = String(body.date).slice(0, 10);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? dayOfIso(date) : null;
+  if (!day || !WEEK_DAYS.includes(day)) {
+    return res.status(400).json({ error: "Date invalide : le rattrapage doit tomber un jour ouvré (dimanche → jeudi)." });
+  }
+  if (date < localIsoDate(clockNow())) {
+    return res.status(400).json({ error: "La date du rattrapage ne peut pas être dans le passé." });
+  }
+
   const request = insert("makeups", {
-    module: body.module,
-    type: body.type ?? "TD",
-    promo: body.promo ?? "Licence 3",
-    group: body.group,
+    module: source.module,
+    type: absence?.type ?? body.type ?? "TD",
+    promo: absence?.promo ?? body.promo ?? "Licence 3",
+    group: source.group,
+    absenceId: absence?.id ?? null,
+    missedDate: absence?.date ?? null,
     // Toujours l'enseignant authentifié : impossible d'agir au nom d'un collègue.
     teacher: req.user.name,
     room: body.room ?? "Salle B-04",
-    day: body.day ?? "mardi",
-    date: body.date,
+    day,
+    date,
     slot: body.slot,
     slotLabel: slotRangeLabel(body.slot),
     reason: String(body.reason ?? "").trim(),
@@ -133,7 +174,7 @@ router.post("/makeups", requireAuth, requireRole("A2"), (req, res) => {
     targetTab: "demandes",
     targetId: request.id,
     title: "Nouvelle demande de rattrapage",
-    message: `${request.teacher} demande un rattrapage (${request.module} · ${request.group}) le ${request.date}.`,
+    message: `${request.teacher} demande un rattrapage (${request.module} · ${request.group}) le ${dayLabel(request.day)} ${frShortDate(request.date)} à ${request.slotLabel}${request.missedDate ? ` — séance manquée du ${frShortDate(request.missedDate)}` : ""}.`,
   });
   recordAudit({
     req,
@@ -157,7 +198,8 @@ router.post(
       return res.status(409).json({ error: "Cette demande de rattrapage a déjà été traitée." });
     }
     const decision = req.body?.decision;
-    if (!["approve", "reject"].includes(decision)) {
+    // no_room : aucune salle libre ce jour-là sur ce créneau — l'enseignant est notifié (W4).
+    if (!["approve", "reject", "no_room"].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide." });
     }
 
@@ -175,6 +217,7 @@ router.post(
           group: request.group,
           teacher: request.teacher,
           room,
+          date: request.date,
         },
         list("sessions"),
         list("rooms"),
@@ -202,11 +245,15 @@ router.post(
         room,
         teacher: request.teacher,
         status: "rattrapage",
+        // Séance datée unique (pas une séance hebdomadaire) : n'apparaît que la semaine du rattrapage.
+        date: request.date,
+        makeupId: request.id,
+        absenceId: request.absenceId ?? null,
       });
     }
 
     const updated = update("makeups", request.id, {
-      status: decision === "approve" ? "approved" : "rejected",
+      status: decision === "approve" ? "approved" : decision === "no_room" ? "no_room" : "rejected",
       room: decision === "approve" ? room : request.room,
       reviewedAt: frTimestamp(),
       reviewedBy: req.user.name,
@@ -217,16 +264,21 @@ router.post(
     const title =
       decision === "approve"
         ? `Rattrapage validé (${request.module})`
-        : `Rattrapage refusé (${request.module})`;
+        : decision === "no_room"
+          ? `Aucune salle disponible (${request.module})`
+          : `Rattrapage refusé (${request.module})`;
     const message =
       decision === "approve"
-        ? `Séance de rattrapage ajoutée à l'EDT : ${request.module} (${request.group}) le ${dayLabel(request.day)} · ${request.slotLabel} en ${room}.`
-        : `La demande de rattrapage pour ${request.module} (${request.group}) a été refusée par N1.`;
+        ? `Séance de rattrapage ajoutée à l'EDT : ${request.module} (${request.group}) le ${dayLabel(request.day)} ${frShortDate(request.date)} · ${request.slotLabel} en ${room}.`
+        : decision === "no_room"
+          ? `Aucune salle n'est libre le ${dayLabel(request.day)} ${frShortDate(request.date)} à ${request.slotLabel}. Proposez un autre créneau.`
+          : `La demande de rattrapage pour ${request.module} (${request.group}) a été refusée par N1.`;
     if (teacherMatricule) {
       createNotification({ targetRoles: ["A2"], targetTeacher: teacherMatricule, targetTab: "rattrapages", targetId: request.id, title, message });
     }
     if (decision === "approve") {
-      settleMakeUp(request.teacher, request.module, request.group);
+      if (request.absenceId) update("teacherAbsences", request.absenceId, { makeUpStatus: "rattrapee", makeupSessionId: session.id });
+      else settleMakeUp(request.teacher, request.module, request.group);
       createNotification({
         targetRoles: ["A1"],
         targetPromo: request.promo,
@@ -239,7 +291,7 @@ router.post(
     }
     recordAudit({
       req,
-      action: decision === "approve" ? "MAKEUP_APPROVE" : "MAKEUP_REJECT",
+      action: decision === "approve" ? "MAKEUP_APPROVE" : decision === "no_room" ? "MAKEUP_NO_ROOM" : "MAKEUP_REJECT",
       target: request.id,
       detail:
         decision === "approve"

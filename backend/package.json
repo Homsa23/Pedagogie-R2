@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed-cli.js",
+    "seed:reset": "node src/seed-cli.js --reset",
     "openapi": "node src/export-openapi.js",
     "test": "node --test \"test/**/*.test.js\""
   },

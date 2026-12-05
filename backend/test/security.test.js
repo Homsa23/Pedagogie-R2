@@ -18,7 +18,9 @@ process.env.QR_TTL_SECONDS = "60";
 
 const { createApp } = await import("../src/server.js");
 const { issueQrToken } = await import("../src/qr.js");
-const { list } = await import("../src/db.js");
+const { insert, list } = await import("../src/db.js");
+const { ensureSeedExtensions } = await import("../src/seed.js");
+const { sameDepartment } = await import("../src/helpers.js");
 const { computeAutoAssignments } = await import("../src/wishLogic.js");
 const { sendWeeklyReport } = await import("../src/routes/reports.js");
 const { setClock } = await import("../src/clock.js");
@@ -713,7 +715,8 @@ describe("4. Journal d'audit W1–W4", () => {
   });
 
   test("W4 : demande, absence de salle, affectation, refus", async () => {
-    const base = { module: "Réseaux", group: "Groupe 1", date: "2026-12-10" };
+    // Mme Cherif enseigne l'Algorithmique au Groupe 1 ; 2027-01-07 est un jeudi.
+    const base = { module: "Algorithmique", group: "Groupe 1", date: "2027-01-07" };
     const noRoomReq = await call("POST", "/api/makeups", {
       as: "teacher2",
       body: { ...base, day: "jeudi", slot: "09:30", room: "Salle B-04" },
@@ -793,7 +796,7 @@ describe("7. Vœux enseignants et attribution des modules (M0)", () => {
   const makeup = {
     module: "Réseaux",
     group: "Groupe 1",
-    date: "2026-12-17",
+    date: "2027-01-14",
     slot: "11:00",
     day: "jeudi",
     room: "Salle C-03",
@@ -1428,5 +1431,81 @@ describe("9. Appel → absences étudiant : une absence par séance ET par semai
     assert.ok(!close.body.absences.some((item) => item.studentMatricule === SADAOUI));
     assert.equal((await algo()).unjustified, 3);
     setClock(null);
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe("10. Rattrapage lié à la séance manquée (W3.5 / AE-07) et données héritées", () => {
+  const request = (alias, body) => call("POST", "/api/makeups", { as: alias, body });
+  const review = (id, body) => call("POST", `/api/makeups/${id}/review`, { as: "n1", body });
+
+  test("Demande liée à une absence « à rattraper » : module, type et groupe repris, jour déduit de la date", async () => {
+    const res = await request("teacher", { absenceId: "tabs-seed-1", date: "2027-01-05", slot: "13:00", reason: "Rattrapage du TD." });
+    assert.equal(res.status, 201);
+    assert.deepEqual(
+      { module: res.body.module, type: res.body.type, group: res.body.group, day: res.body.day, missedDate: res.body.missedDate },
+      { module: "Réseaux", type: "TD", group: "Groupe 1", day: "mardi", missedDate: "2026-11-26" },
+    );
+    const dup = await request("teacher", { absenceId: "tabs-seed-1", date: "2027-01-06", slot: "13:00" });
+    assert.equal(dup.status, 409, "une seule demande en attente par séance manquée");
+    assert.equal((await request("teacher2", { absenceId: "tabs-seed-1", date: "2027-01-05", slot: "13:00" })).status, 403);
+  });
+
+  test("Contrôles : ses propres enseignements, jour ouvré, pas de date passée", async () => {
+    const notMine = await request("teacher", { module: "Génie Logiciel", group: "Groupe 1", date: "2027-01-05", slot: "13:00" });
+    assert.equal(notMine.status, 403);
+    const friday = await request("teacher", { module: "Algorithmique", group: "Groupe 1", date: "2027-01-08", slot: "13:00" });
+    assert.equal(friday.status, 400);
+    const past = await request("teacher", { module: "Algorithmique", group: "Groupe 1", date: "2020-01-05", slot: "13:00" });
+    assert.equal(past.status, 400);
+  });
+
+  test("Validation N1 : séance datée unique dans l'EDT, séance manquée soldée, aucun conflit les autres semaines", async () => {
+    const pending = list("makeups").find((item) => item.absenceId === "tabs-seed-1" && item.status === "pending");
+    const approved = await review(pending.id, { decision: "approve", room: "Salle A-12" });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.session.date, "2027-01-05");
+    assert.equal(approved.body.session.status, "rattrapage");
+    assert.equal(list("teacherAbsences").find((item) => item.id === "tabs-seed-1").makeUpStatus, "rattrapee");
+
+    // Même salle, même créneau, mardi suivant : libre (la séance n'est pas hebdomadaire).
+    const nextWeek = await request("teacher", { module: "Algorithmique", group: "Groupe 1", date: "2027-01-12", slot: "13:00" });
+    assert.equal(nextWeek.status, 201);
+    assert.equal((await review(nextWeek.body.id, { decision: "approve", room: "Salle A-12" })).status, 200);
+
+    // Même jour, même salle : conflit refusé (aucune salle libre).
+    const clash = await request("teacher2", { module: "Algorithmique", group: "Groupe 1", date: "2027-01-05", slot: "13:00" });
+    assert.equal(clash.status, 201);
+    const refused = await review(clash.body.id, { decision: "approve", room: "Salle A-12" });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code, "NO_ROOM");
+
+    // Le taux d'occupation (semaine type) ignore les rattrapages datés.
+    const stats = await call("GET", "/api/stats/overview", { as: "n1" });
+    const a12 = stats.body.rooms.rooms.find((room) => room.code === "Salle A-12");
+    assert.ok(!a12.slots.some((slot) => slot.day === "mardi" && slot.slot === "13:00"));
+  });
+
+  test("Aucune salle libre : statut « no_room » et enseignant notifié", async () => {
+    const req = await request("teacher2", { module: "Algorithmique", group: "Groupe 1", date: "2027-01-19", slot: "08:00", reason: "Séance reportée." });
+    assert.equal(req.status, 201);
+    const res = await review(req.body.id, { decision: "no_room", note: "Toutes les salles sont prises." });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, "no_room");
+    assert.equal(res.body.reviewNote, "Toutes les salles sont prises.");
+    const notif = (await call("GET", "/api/notifications", { as: "teacher2" })).body.find((item) => item.title === "Aucune salle disponible (Algorithmique)");
+    assert.ok(notif);
+    assert.equal((await review(req.body.id, { decision: "approve", room: "Salle A-12" })).status, 409, "demande déjà traitée");
+  });
+
+  test("Données héritées : fiches de vœux d'un ancien format retirées, intitulés de département tolérés", () => {
+    assert.ok(sameDepartment("Département d'Informatique", "Département Informatique"));
+    assert.ok(sameDepartment("informatique", "DÉPARTEMENT INFORMATIQUE"));
+    assert.ok(!sameDepartment("Département Informatique", "Département Mathématiques"));
+    insert("wishes", { id: "wish-camp-legacy", campaignId: "camp-x", teacherId: "t-1", choices: [{ courseId: "c-gl" }], status: "approved" });
+    const added = ensureSeedExtensions();
+    assert.ok(added.some((line) => /ancien format/.test(line)));
+    assert.ok(!list("wishes").some((item) => item.id === "wish-camp-legacy"));
+    assert.ok(list("wishes").every((item) => item.teacherMatricule));
   });
 });

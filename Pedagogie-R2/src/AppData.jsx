@@ -4,6 +4,7 @@ import { INITIAL_WISHES, WISH_MODULES, WISH_TEACHERS } from "./wishData";
 import { INITIAL_EXAMS, INITIAL_TEACHER_ABSENCES } from "./reportsData";
 import {
   absenceStats,
+  dayOfIso,
   elapsedWeeks,
   hoursDistribution,
   localIsoDate,
@@ -906,6 +907,25 @@ export function AppDataProvider({ children }) {
       } catch {
         /* hors ligne : on conserve les absences locales */
       }
+      // Demandes de rattrapage (W4) : l'enseignant les dépose sur son appareil,
+      // le chef de département les voit et attribue une salle sur le sien.
+      try {
+        const requests = await api.makeups.list();
+        if (active && Array.isArray(requests)) {
+          setMakeupRequests(
+            requests
+              .map((item) => ({
+                ...item,
+                room: item.room === "À attribuer" ? null : item.room ?? null,
+                assignedRoom: item.status === "approved" ? item.room : null,
+                decisionNote: item.reviewNote ?? item.decisionNote ?? "",
+              }))
+              .sort((a, b) => String(b.createdAtIso ?? "").localeCompare(String(a.createdAtIso ?? ""))),
+          );
+        }
+      } catch {
+        /* hors ligne : on conserve les demandes locales */
+      }
     }
 
     refreshNotifications();
@@ -915,6 +935,7 @@ export function AppDataProvider({ children }) {
       if (!getToken()) {
         setWishes(INITIAL_WISHES);
         setAbsenceRecords(INITIAL_ABSENCE_RECORDS);
+        setMakeupRequests(INITIAL_MAKEUP_REQUESTS);
         setTeacherAbsences(INITIAL_TEACHER_ABSENCES);
         setExams(INITIAL_EXAMS);
         setLocalWeeklyReports([]);
@@ -1106,8 +1127,12 @@ export function AppDataProvider({ children }) {
       };
     }
 
+    // Rattrapage daté : seules comptent les séances qui ont lieu ce jour-là.
     const sameSlot = existingList.filter(
-      (item) => item.day === candidate.day && item.slot === candidate.slot,
+      (item) =>
+        item.day === candidate.day &&
+        item.slot === candidate.slot &&
+        (!candidate.date || !item.date || item.date === candidate.date),
     );
 
     const teacherConflict = sameSlot.find(
@@ -1925,9 +1950,11 @@ export function AppDataProvider({ children }) {
     sync(() => api.resources.addVersion(id, null));
   }
 
-  function getRoomAvailabilityForSlot(day, slot, existingList = sessions) {
+  function getRoomAvailabilityForSlot(day, slot, existingList = sessions, date = null) {
     const occupied = new Map();
     existingList.forEach((item) => {
+      // Une séance datée (rattrapage) n'occupe la salle que le jour prévu.
+      if (date && item.date && item.date !== date) return;
       if (item.day === day && item.slot === slot && item.room) {
         occupied.set(item.room, item);
       }
@@ -1952,13 +1979,17 @@ export function AppDataProvider({ children }) {
     group,
     teacher,
     room,
-    day,
     date,
     slot,
     reason,
+    absenceId = null,
+    missedDate = null,
   }) {
+    const day = dayOfIso(date);
     const request = {
       id: nextId("rat"),
+      absenceId,
+      missedDate,
       module,
       type,
       promo: promo ?? "Licence 3",
@@ -1966,7 +1997,7 @@ export function AppDataProvider({ children }) {
       teacher: teacher ?? "Dr. Amine Benali",
       room: room ?? null,
       assignedRoom: null,
-      day: day ?? "mardi",
+      day,
       date,
       slot,
       slotLabel: slotRangeLabel(slot),
@@ -1992,6 +2023,7 @@ export function AppDataProvider({ children }) {
           group,
           teacher: request.teacher,
           room: request.room ?? "À attribuer",
+          absenceId: absenceId ?? undefined,
           day: request.day,
           date,
           slot,
@@ -2037,6 +2069,7 @@ export function AppDataProvider({ children }) {
         group: req.group,
         teacher: req.teacher,
         room: chosenRoom,
+        date: req.date,
       });
       if (!check.ok) return check;
 
@@ -2051,8 +2084,16 @@ export function AppDataProvider({ children }) {
         room: chosenRoom,
         teacher: req.teacher,
         status: "rattrapage",
+        // Séance datée unique : affichée uniquement la semaine du rattrapage.
+        date: req.date,
+        makeupId: req.id,
       };
       setSessions((current) => [...current, makeupSession]);
+      if (req.absenceId) {
+        setTeacherAbsences((current) =>
+          current.map((item) => (item.id === req.absenceId ? { ...item, makeUpStatus: "rattrapee" } : item)),
+        );
+      }
     }
 
     const nextStatus =
@@ -2105,11 +2146,11 @@ export function AppDataProvider({ children }) {
       });
     }
 
-    const backendDecision = decision === "approve" ? "approve" : "reject";
     sync(() =>
-      api.makeups.review(requestId, backendDecision, {
+      api.makeups.review(requestId, decision, {
         ...req,
         room: chosenRoom ?? req.room,
+        note: finalNote,
       }),
     );
 
@@ -2929,6 +2970,9 @@ export function AppDataProvider({ children }) {
     });
   }
 
+  const currentWeek = weekStart(new Date());
+  const weekSessions = sessions.filter((item) => !item.date || weekStart(item.date) === currentWeek);
+
   const flaggedStudents = (() => {
     const map = new Map();
     absenceRecords.forEach((record) => {
@@ -2950,7 +2994,7 @@ export function AppDataProvider({ children }) {
   })();
 
   const value = {
-    sessions,
+    sessions: weekSessions,
     rooms,
     academicLevels,
     edtStatus,

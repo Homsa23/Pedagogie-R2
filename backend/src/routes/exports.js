@@ -23,7 +23,8 @@ const DAY_ORDER = {
 };
 
 function scopedSessions(req) {
-  let items = list("sessions");
+  // EDT = semaine type : les rattrapages datés (séances uniques) n'y figurent pas.
+  let items = list("sessions").filter((item) => !item.date);
   if (req.user.role === "A1") {
     items = items.filter(
       (item) => item.promo === req.user.promo && item.group === req.user.group,

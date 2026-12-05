@@ -358,13 +358,14 @@ export const api = {
       request("/api/announcements", { method: "POST", body: payload }),
   },
   makeups: {
+    list: () => request("/api/makeups"),
     submit: (payload) =>
       request("/api/makeups", { method: "POST", body: payload }),
     review: async (id, decision, context) => {
       try {
         return await request(`/api/makeups/${id}/review`, {
           method: "POST",
-          body: { decision, room: context?.room },
+          body: { decision, room: context?.room, note: context?.note },
         });
       } catch (error) {
         if (error.status !== 404 || !context) throw error;
@@ -380,7 +381,7 @@ export const api = {
         if (!match) throw error;
         return request(`/api/makeups/${match.id}/review`, {
           method: "POST",
-          body: { decision, room: context?.room },
+          body: { decision, room: context?.room, note: context?.note },
         });
       }
     },

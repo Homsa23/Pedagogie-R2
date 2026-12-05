@@ -602,6 +602,21 @@ export function ensureSeedExtensions() {
     added.push("absences enseignants, planning EMD et pondérations");
   }
 
+  // Nettoyage : fiches de vœux d'un ancien format (sans enseignant ni intitulé
+  // de module, ex. « campagnes » d'une version abandonnée). Inexploitables par
+  // le workflow M0 actuel, elles masquaient les vraies propositions de N1.
+  const legacyWishes = list("wishes").filter(
+    (item) =>
+      !item.teacherMatricule ||
+      !Array.isArray(item.choices) ||
+      item.choices.some((choice) => !choice?.moduleName),
+  );
+  if (legacyWishes.length > 0) {
+    const legacyIds = new Set(legacyWishes.map((item) => item.id));
+    replaceCollection("wishes", list("wishes").filter((item) => !legacyIds.has(item.id)));
+    added.push(`${legacyWishes.length} fiche(s) de vœux d'un ancien format retirée(s)`);
+  }
+
   return added;
 }
 

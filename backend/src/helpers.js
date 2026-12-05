@@ -48,6 +48,27 @@ export function frDate(date = new Date()) {
   return `${String(date.getDate()).padStart(2, "0")} ${months[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/**
+ * Comparaison tolérante des intitulés de département : « Département
+ * d'Informatique », « Département Informatique » et « Informatique »
+ * désignent le même département (accents, articles et casse ignorés).
+ */
+const DEPARTMENT_STOP_WORDS = new Set(["departement", "dept", "de", "des", "du", "d", "la", "le", "l"]);
+
+export function departmentKey(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word && !DEPARTMENT_STOP_WORDS.has(word))
+    .join("");
+}
+
+export function sameDepartment(a, b) {
+  return departmentKey(a) === departmentKey(b);
+}
+
 const FR_MONTHS = ["janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"];
 
 /** « 01 déc. 2026 » → « 2026-12-01 » (null si le format est inconnu). */
@@ -126,11 +147,15 @@ export function validateSessionCandidate(candidate, allSessions, rooms, options 
     };
   }
 
+  // Séance datée (rattrapage, AE-07) : seules comptent les séances qui ont
+  // réellement lieu ce jour-là — semaine type du même jour + séances datées
+  // du même jour. Séance hebdomadaire : toutes les séances du même jour.
   const sameSlot = allSessions.filter(
     (item) =>
       String(item.id) !== String(candidate.id ?? "__new__") &&
       item.day === candidate.day &&
-      item.slot === candidate.slot,
+      item.slot === candidate.slot &&
+      (!candidate.date || !item.date || item.date === candidate.date),
   );
 
   const teacherConflict = sameSlot.find(

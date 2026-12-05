@@ -2,7 +2,7 @@ import express from "express";
 import { filter, find, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
-import { createNotification, frTimestamp } from "../helpers.js";
+import { createNotification, frTimestamp, sameDepartment } from "../helpers.js";
 import {
   absenceStats,
   elapsedWeeks,
@@ -28,7 +28,7 @@ export function teachersInScope(user) {
   const teachers = filter("users", (item) => item.role === "A2");
   if (user?.role === "A2") return teachers.filter((item) => item.matricule === user.matricule);
   if (user?.role === "N1" && user.department) {
-    return teachers.filter((item) => !item.department || item.department === user.department);
+    return teachers.filter((item) => !item.department || sameDepartment(item.department, user.department));
   }
   return teachers;
 }
@@ -195,7 +195,7 @@ export function computeStatsOverview(user, { weeks = null } = {}) {
   if (user.role !== "N1") {
     const allTeachers = filter("users", (item) => item.role === "A2");
     result.departments = list("departments").map((department) => {
-      const members = allTeachers.filter((item) => item.department === department.name);
+      const members = allTeachers.filter((item) => sameDepartment(item.department, department.name));
       const dept = departmentStats(members, periodWeeks);
       const usedRooms = new Set(
         list("sessions").filter((item) => members.some((member) => member.name === item.teacher)).map((item) => `${item.room}::${item.day}::${item.slot}`),

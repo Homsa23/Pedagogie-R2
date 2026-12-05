@@ -60,6 +60,8 @@ import { MessagesTab } from "./Messaging";
 import { TeacherGradesView } from "./ProgresGrades";
 import { TeacherWishSection, WishGateNotice } from "./WishesPanels";
 import { ExamsSection, TeacherAbsencesPanel, TeacherWeeklySummaryCard } from "./ReportsPanels";
+import { dayOfIso, localIsoDate } from "./analytics";
+
 
 const TEACHER_MODULES = MODULES.slice(0, 3);
 
@@ -93,7 +95,7 @@ const RESOURCE_FILE_TYPES = {
 const ALLOWED_FILE_EXTENSIONS = Object.keys(RESOURCE_FILE_TYPES);
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const QR_TTL_SECONDS = QR_TTL_MS / 1000;
-const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const TODAY_ISO = localIsoDate();
 
 function capitalizeLabel(value) {
   return value.charAt(0).toUpperCase() + value.slice(1);
@@ -683,34 +685,48 @@ function AnnouncementSection({ user }) {
 }
 
 function MakeupSection({ user, onGoToWishes }) {
-  const { academicLevels, makeupRequests, submitMakeupRequest, teacherHasValidWish } = useAppData();
+  const { sessions, teacherAbsences, makeupRequests, submitMakeupRequest, teacherHasValidWish } = useAppData();
   const wishReady = teacherHasValidWish(user?.matricule);
-  const [module, setModule] = useState(TEACHER_MODULES[0].name);
-  const [type, setType] = useState("TD");
-  const [promo, setPromo] = useState(user?.promo ?? "Licence 3");
-  const selectedLvl =
-    academicLevels.find((lvl) => lvl.name === promo) ?? academicLevels[0];
-  const levelGroups = selectedLvl?.groups ?? GROUPS;
-  const [group, setGroup] = useState(user?.group ?? levelGroups[0] ?? "Groupe 1");
-  const [day, setDay] = useState("mardi");
+  const teacherName = user?.name ?? "Dr. Amine Benali";
+
+  // Ses propres enseignements (semaine type) : module · type · promo · groupe.
+  const teachings = [
+    ...new Map(
+      sessions
+        .filter((item) => item.teacher === teacherName && !item.date)
+        .map((item) => [`${item.module}|${item.type}|${item.promo}|${item.group}`, item]),
+    ).values(),
+  ];
+  // Séances « à rattraper » (absence confirmée ou présumée, W3.4) sans demande en attente.
+  const pendingAbsenceIds = new Set(
+    makeupRequests.filter((item) => item.status === "pending" && item.absenceId).map((item) => item.absenceId),
+  );
+  const missed = teacherAbsences
+    .filter(
+      (item) =>
+        (item.teacherMatricule === user?.matricule || item.teacherName === teacherName) &&
+        item.status !== "levee" &&
+        item.makeUpStatus === "a_rattraper" &&
+        !pendingAbsenceIds.has(item.id),
+    )
+    .sort((x, y) => x.date.localeCompare(y.date));
+
+  const [target, setTarget] = useState(missed[0] ? `abs:${missed[0].id}` : teachings[0] ? "own:0" : "");
   const [date, setDate] = useState("");
   const [slot, setSlot] = useState(TIME_SLOTS[0].id);
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState(null);
 
   const slotOptions = TIME_SLOTS.filter((item) => !item.isBreak);
-
-  function handlePromoChange(nextPromo) {
-    setPromo(nextPromo);
-    const nextLvl = academicLevels.find((lvl) => lvl.name === nextPromo);
-    if (nextLvl && nextLvl.groups.length > 0) {
-      setGroup(nextLvl.groups[0]);
-    }
-  }
+  const absence = target.startsWith("abs:") ? missed.find((item) => `abs:${item.id}` === target) : null;
+  const teaching = target.startsWith("own:") ? teachings[Number(target.slice(4))] : null;
+  const selected = absence ?? teaching;
+  const day = date ? dayOfIso(date) : null;
+  const workingDay = day && DAYS.some((item) => item.id === day);
+  const myRequests = makeupRequests.filter((item) => item.teacher === teacherName);
 
   function handleSubmit(event) {
     event.preventDefault();
-
     if (!wishReady) {
       setFeedback({
         tone: "error",
@@ -718,40 +734,37 @@ function MakeupSection({ user, onGoToWishes }) {
       });
       return;
     }
-
-    if (!date) {
-      setFeedback({
-        tone: "error",
-        text: "Veuillez proposer une date pour la séance de rattrapage.",
-      });
+    if (!selected) {
+      setFeedback({ tone: "error", text: "Choisissez la séance à rattraper." });
       return;
     }
-
+    if (!date || !workingDay) {
+      setFeedback({ tone: "error", text: "Choisissez une date un jour ouvré (dimanche → jeudi)." });
+      return;
+    }
     if (reason.trim().length < 5) {
-      setFeedback({
-        tone: "error",
-        text: "Le motif doit contenir au moins 5 caractères.",
-      });
+      setFeedback({ tone: "error", text: "Le motif doit contenir au moins 5 caractères." });
       return;
     }
-
     submitMakeupRequest({
-      module,
-      type,
-      promo,
-      group,
-      teacher: user?.name ?? "Dr. Amine Benali",
+      absenceId: absence?.id ?? null,
+      missedDate: absence?.date ?? null,
+      module: selected.module,
+      type: selected.type,
+      promo: selected.promo,
+      group: selected.group,
+      teacher: teacherName,
       room: null,
-      day,
       date,
       slot,
       reason: reason.trim(),
     });
     setDate("");
     setReason("");
+    setTarget("");
     setFeedback({
       tone: "success",
-      text: "Demande transmise au Chef de département (N1) — il vérifiera les salles disponibles sur ce créneau.",
+      text: "Demande transmise au Chef de département (N1) — il vérifiera les salles disponibles ce jour-là sur ce créneau.",
     });
   }
 
@@ -787,94 +800,42 @@ function MakeupSection({ user, onGoToWishes }) {
 
       <form onSubmit={handleSubmit} className="mt-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label htmlFor="rat-module" className={labelClasses}>
-              Module
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label htmlFor="rat-target" className={labelClasses}>
+              Séance à rattraper
             </label>
             <select
-              id="rat-module"
-              value={module}
-              onChange={(event) => setModule(event.target.value)}
+              id="rat-target"
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
               className={inputClasses}
             >
-              {TEACHER_MODULES.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name} ({item.code})
-                </option>
-              ))}
+              <option value="">Choisir une séance</option>
+              {missed.length > 0 && (
+                <optgroup label="Séances manquées (absences)">
+                  {missed.map((item) => (
+                    <option key={item.id} value={`abs:${item.id}`}>
+                      {`${item.module} · ${item.type} · ${item.group} — ${dayLabel(item.day)} ${formatIsoDate(item.date)}`}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {teachings.length > 0 && (
+                <optgroup label="Mes enseignements">
+                  {teachings.map((item, index) => (
+                    <option key={`${item.module}|${item.type}|${item.group}`} value={`own:${index}`}>
+                      {`${item.module} · ${item.type} · ${item.promo} · ${item.group}`}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
-          </div>
-
-          <div>
-            <label htmlFor="rat-type" className={labelClasses}>
-              Type
-            </label>
-            <select
-              id="rat-type"
-              value={type}
-              onChange={(event) => setType(event.target.value)}
-              className={inputClasses}
-            >
-              {["CM", "TD", "TP"].map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="rat-promo" className={labelClasses}>
-              Promo / Niveau
-            </label>
-            <select
-              id="rat-promo"
-              value={promo}
-              onChange={(event) => handlePromoChange(event.target.value)}
-              className={inputClasses}
-            >
-              {academicLevels.map((lvl) => (
-                <option key={lvl.id} value={lvl.name}>
-                  {lvl.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="rat-group" className={labelClasses}>
-              Groupe
-            </label>
-            <select
-              id="rat-group"
-              value={group}
-              onChange={(event) => setGroup(event.target.value)}
-              className={inputClasses}
-            >
-              {levelGroups.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="rat-day" className={labelClasses}>
-              Jour
-            </label>
-            <select
-              id="rat-day"
-              value={day}
-              onChange={(event) => setDay(event.target.value)}
-              className={inputClasses}
-            >
-              {DAYS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            {selected ? (
+              <p className="mt-1 text-[11px] text-slate-500">
+                {`${selected.module} · ${selected.type} · ${selected.promo} · ${selected.group}`}
+                {absence ? ` — séance manquée du ${dayLabel(absence.day)} ${formatIsoDate(absence.date)}` : ""}
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -889,9 +850,14 @@ function MakeupSection({ user, onGoToWishes }) {
               onChange={(event) => setDate(event.target.value)}
               className={inputClasses}
             />
+            {date ? (
+              <p className={`mt-1 text-[11px] ${workingDay ? "text-slate-500" : "text-[#B91C1C]"}`}>
+                {workingDay ? dayLabel(day) : "Jour non ouvré (vendredi / samedi)"}
+              </p>
+            ) : null}
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div className="sm:col-span-1 lg:col-span-2">
             <label htmlFor="rat-slot" className={labelClasses}>
               Créneau horaire souhaité
             </label>
@@ -943,9 +909,9 @@ function MakeupSection({ user, onGoToWishes }) {
           Demandes soumises
         </h3>
 
-        {makeupRequests.length > 0 ? (
+        {myRequests.length > 0 ? (
           <div className="mt-3 space-y-2.5">
-            {makeupRequests.map((request) => {
+            {myRequests.map((request) => {
               const roomLabel = request.assignedRoom ?? request.room;
               return (
                 <article

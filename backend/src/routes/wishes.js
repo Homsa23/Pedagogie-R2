@@ -2,7 +2,7 @@ import express from "express";
 import { filter, find, insert, list, update } from "../db.js";
 import { requireAuth, requireRole } from "../auth.js";
 import { recordAudit } from "../audit.js";
-import { createNotification, dayLabel, frTimestamp, slotRangeLabel } from "../helpers.js";
+import { createNotification, dayLabel, frTimestamp, sameDepartment, slotRangeLabel } from "../helpers.js";
 import {
   SESSION_TYPES,
   WISH_MESSAGES,
@@ -39,7 +39,7 @@ function scopedWishes(user) {
   const all = list("wishes");
   if (user.role === "A2") return all.filter((item) => item.teacherMatricule === user.matricule);
   if (user.role === "N1" && user.department) {
-    return all.filter((item) => !item.department || item.department === user.department);
+    return all.filter((item) => !item.department || sameDepartment(item.department, user.department));
   }
   return all;
 }

@@ -312,7 +312,10 @@ export function hoursDistribution(sessions, modules = [], weights = DEFAULT_WEIG
 /* ------------------------- Occupation des salles ------------------------- */
 
 export function roomOccupancy(rooms, sessions) {
-  const regular = sessions.filter((item) => WEEK_DAYS.includes(item.day) && SLOT_IDS.includes(item.slot));
+  // Semaine type uniquement : les rattrapages datés (séances uniques) n'occupent pas la salle chaque semaine.
+  const regular = sessions.filter(
+    (item) => WEEK_DAYS.includes(item.day) && SLOT_IDS.includes(item.slot) && item.status !== "rattrapage" && !item.date,
+  );
   const rows = rooms.map((room) => {
     const reserved = new Map();
     regular

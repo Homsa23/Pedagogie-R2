@@ -218,6 +218,10 @@ export const PATTERNS = [
 
   /* ---------------- Profil étudiant — résumé PROGRES (modèles) ---------------- */
   ["{} / {} crédits", "{0} / {1} credits", "{0} / {1} أرصدة"],
+
+  /* ---------------- Rattrapage lié à la séance manquée (modèles) ---------------- */
+  ["— séance manquée du {}", "— missed session of {0}", "— الحصة الفائتة بتاريخ {0}"],
+  ["Aucune salle n'est libre le {} à {}. Proposez un autre créneau.", "No room is free on {0} at {1}. Please propose another slot.", "لا توجد قاعة شاغرة يوم {0} على الساعة {1}. يرجى اقتراح توقيت آخر."],
 ];
 
 export const PHRASES = [
@@ -1315,4 +1319,14 @@ export const PHRASES = [
   ["Chargement du relevé PROGRES…", "Loading PROGRES transcript…", "جارٍ تحميل كشف النقاط PROGRES…"],
   ["Moyenne générale :", "Overall average:", "المعدل العام:"],
   ["Voir le relevé complet →", "View full transcript →", "عرض الكشف الكامل ←"],
+
+  /* ---------------- Rattrapage lié à la séance manquée ---------------- */
+  ["Choisir une séance", "Choose a session", "اختر حصة"],
+  ["Séances manquées (absences)", "Missed sessions (absences)", "الحصص الفائتة (الغيابات)"],
+  ["Mes enseignements", "My teaching", "حصصي"],
+  ["Jour non ouvré (vendredi / samedi)", "Non-working day (Friday / Saturday)", "يوم عطلة (الجمعة / السبت)"],
+  ["Choisissez la séance à rattraper.", "Choose the session to make up.", "اختر الحصة المراد تعويضها."],
+  ["Choisissez une date un jour ouvré (dimanche → jeudi).", "Choose a working day (Sunday → Thursday).", "اختر يوم عمل (الأحد ← الخميس)."],
+  ["Demande transmise au Chef de département (N1) — il vérifiera les salles disponibles ce jour-là sur ce créneau.", "Request sent to the Head of Department (N1) — they will check the rooms free on that day and slot.", "تم إرسال الطلب إلى رئيس القسم (N1) — سيتحقق من القاعات المتاحة في ذلك اليوم وفي هذا التوقيت."],
+  ["Disponibilité R13 le", "R13 availability on", "توفر R13 يوم"],
 ];

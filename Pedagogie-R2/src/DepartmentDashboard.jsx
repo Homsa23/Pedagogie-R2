@@ -55,6 +55,7 @@ import { DepartmentGradesView } from "./ProgresGrades";
 import AuditJournal from "./AuditJournal";
 import { WishReviewSection } from "./WishesPanels";
 import { ExamsSection, PilotageView } from "./ReportsPanels";
+import { frShortDate } from "./analytics";
 
 const DEPT_TABS = [
   { id: "edt", label: "EDT", icon: CalendarDays },
@@ -1610,7 +1611,7 @@ function DepartmentDemandesTab({ user }) {
 
         <div className="mt-4 space-y-3">
           {makeupRequests.map((req) => {
-            const roomStatuses = getRoomAvailabilityForSlot(req.day, req.slot);
+            const roomStatuses = getRoomAvailabilityForSlot(req.day, req.slot, undefined, req.date);
             const availableRooms = roomStatuses.filter(
               (r) => r.isAvailableAtSlot,
             );
@@ -1659,7 +1660,8 @@ function DepartmentDemandesTab({ user }) {
                   <div className="mt-3 space-y-2.5 border-t border-slate-200 pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold text-night">
-                        Disponibilité R13 sur {dayLabel(req.day)} ·{" "}
+                        Disponibilité R13 le {dayLabel(req.day)}
+                        {req.date ? ` ${frShortDate(req.date)}` : ""} ·{" "}
                         {req.slotLabel ?? req.slot}
                       </p>
                       <span

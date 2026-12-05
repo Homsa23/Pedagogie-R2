@@ -17,3 +17,5 @@ backend/uploads/*
 .idea
 .DS_Store
 Thumbs.db
+
+backend/data/*.backup*.json
