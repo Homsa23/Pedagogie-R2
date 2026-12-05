@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { find, insert, list, replaceCollection, update } from "./db.js";
-import { buildGrades } from "./progresGrades.js";
+import { buildGrades, semesterOf } from "./progresGrades.js";
 import { frDateToIso } from "./helpers.js";
 import { ensureCdcKit, ensureStudentKit } from "./seedKit.js";
 
@@ -558,6 +558,11 @@ export function ensureSeedExtensions() {
   if (kit) added.push(kit);
   const studentKit = ensureStudentKit(kitHash, (students) => buildGrades(students, list("modules")));
   if (studentKit) added.push(studentKit);
+
+  // Relevés générés avant la règle « semestre selon l'année » (L2 → S3…).
+  const wrongSemester = list("grades").filter((item) => item.semestre !== semesterOf(item.promo));
+  wrongSemester.forEach((item) => update("grades", item.id, { semestre: semesterOf(item.promo) }));
+  if (wrongSemester.length > 0) added.push(`semestre corrigé sur ${wrongSemester.length} note(s) PROGRES`);
 
   // RG-12 : seuil par défaut 5 (les bases créées avant cette règle avaient 3).
   const threshold = find("meta", (item) => item.key === "absenceThreshold");

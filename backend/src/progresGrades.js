@@ -41,7 +41,7 @@ function seededRandom(seed) {
 
 // Semestre d'automne de chaque année (L1 → S1, L2 → S3, L3 → S5, M1 → S1, M2 → S3).
 const SEMESTERS = { "Licence 1": "S1", "Licence 2": "S3", "Licence 3": "S5", "Master 1": "S1", "Master 2": "S3" };
-function semesterOf(promo) {
+export function semesterOf(promo) {
   const key = Object.keys(SEMESTERS).find((name) => String(promo ?? "").startsWith(name));
   return key ? SEMESTERS[key] : "S5";
 }
